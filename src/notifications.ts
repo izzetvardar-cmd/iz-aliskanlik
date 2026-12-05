@@ -2,8 +2,10 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { Habit } from './types';
 import { periodKey } from './period';
+import { fmtBefore, fmtDuration, planOf, upcomingStarts } from './plan';
 
 const CHANNEL = 'hatirlatici';
+export const CHECKIN = 'yaptin-mi';
 /** iOS en fazla 64 bekleyen bildirime izin veriyor; biz sakin kalıyoruz. */
 const MAX_PENDING = 60;
 
@@ -11,18 +13,24 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
     shouldShowList: true,
-    shouldPlaySound: false,
+    shouldPlaySound: true,
     shouldSetBadge: false,
   }),
 });
 
 export async function setupChannel() {
+  if (Platform.OS === 'web') return;
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(CHANNEL, {
       name: 'Hatırlatıcılar',
-      importance: Notifications.AndroidImportance.DEFAULT,
+      importance: Notifications.AndroidImportance.HIGH,
     });
   }
+  // "Yaptın mı?" bildirimindeki düğmeler
+  await Notifications.setNotificationCategoryAsync(CHECKIN, [
+    { identifier: 'done', buttonTitle: 'Evet, yaptım', options: { opensAppToForeground: true } },
+    { identifier: 'skip', buttonTitle: 'Bugün olmadı', options: { opensAppToForeground: false } },
+  ]);
 }
 
 export async function ensurePermission(): Promise<boolean> {
@@ -34,23 +42,51 @@ export async function ensurePermission(): Promise<boolean> {
   return req.granted;
 }
 
-const TEMPLATES = [
-  (h: Habit) => ({ title: h.name, body: `Hatırla: ${h.why}` }),
-  (h: Habit) => ({ title: `Bir tekrar daha, bir iz daha`, body: `${h.name}. Çünkü: ${h.why}` }),
-  (h: Habit) => ({ title: `${h.name} için küçük bir an`, body: `"${h.why}" demiştin.` }),
-  (h: Habit) => ({ title: `Yolun seni bekliyor`, body: `${h.name}, ${h.why.charAt(0).toLocaleLowerCase('tr')}${h.why.slice(1)}` }),
-];
+const lower = (s: string) => s.charAt(0).toLocaleLowerCase('tr') + s.slice(1);
 
-/** Bir alışkanlık için bu güne hatırlatma düşer mi? (az ama anlamlı) */
-function remindsOn(h: Habit, day: Date): boolean {
-  if (h.frequency === 'daily') return true;
-  if (h.frequency === 'weekly') return [1, 3, 5, 0].includes(day.getDay()); // Pzt, Çar, Cum, Paz
-  return (day.getDate() - 1) % 4 === 0; // ayın 1, 5, 9, ... günleri
-}
+type Item = { at: Date; content: Notifications.NotificationContentInput };
 
-function hoursFor(h: Habit): number[] {
-  // Haftalık/aylık alışkanlıklarda günde tek dokunuş yeter
-  return h.frequency === 'daily' ? h.reminderHours : h.reminderHours.slice(0, 1);
+function itemsFor(h: Habit, now: Date): Item[] {
+  const p = planOf(h);
+  const done = new Set(h.completions);
+  const count = h.frequency === 'daily' ? 9 : h.frequency === 'weekly' ? 6 : 4;
+  const items: Item[] = [];
+  for (const start of upcomingStarts(h, now, count)) {
+    const period = periodKey(h.frequency, start);
+    if (done.has(period)) continue;
+    const data = { habitId: h.id, period };
+    for (const m of p.preReminders) {
+      items.push({
+        at: new Date(start.getTime() - m * 60_000),
+        content: { title: `${fmtBefore(m)} sonra: ${h.name}`, body: `Kendine yer aç. Çünkü ${lower(h.why)}`, data },
+      });
+    }
+    items.push({
+      at: start,
+      content: { title: `Zamanı geldi: ${h.name}`, body: `${fmtDuration(p.durationMin)} sadece buna odaklan. ${h.why}`, data },
+    });
+    const end = new Date(start.getTime() + (p.durationMin + 5) * 60_000);
+    items.push({
+      at: end,
+      content: {
+        title: `${h.name}: yaptın mı?`,
+        body: 'Yaptıysan işaretle, yolun biraz daha güçlensin.',
+        categoryIdentifier: CHECKIN,
+        data: { ...data, kind: 'checkin' },
+      },
+    });
+    // Haftalık/aylıkta kaçırılırsa ertesi gün nazik bir hatırlatma
+    if (h.frequency !== 'daily') {
+      const next = new Date(start.getTime() + 24 * 3600_000);
+      if (periodKey(h.frequency, next) === period) {
+        items.push({
+          at: next,
+          content: { title: `${h.name} için hâlâ vakit var`, body: `Bu dönemi henüz işaretlemedin. ${h.why}`, data },
+        });
+      }
+    }
+  }
+  return items.filter((i) => i.at.getTime() > now.getTime() + 30_000);
 }
 
 /**
@@ -64,34 +100,11 @@ export async function rescheduleAll(habits: Habit[]): Promise<void> {
   if (!perm.granted) return;
 
   const now = new Date();
-  const plans: { at: Date; habit: Habit }[] = [];
-  for (const h of habits) {
-    if (!h.reminderHours.length) continue;
-    const done = new Set(h.completions);
-    const horizon = h.frequency === 'monthly' ? 40 : 14;
-    for (let i = 0; i < horizon; i++) {
-      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-      if (!remindsOn(h, day)) continue;
-      for (const hour of hoursFor(h)) {
-        const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, 0, 0);
-        if (at.getTime() <= now.getTime() + 60_000) continue;
-        if (done.has(periodKey(h.frequency, at))) continue;
-        plans.push({ at, habit: h });
-      }
-    }
-  }
-  plans.sort((a, b) => a.at.getTime() - b.at.getTime());
-
-  let i = 0;
-  for (const p of plans.slice(0, MAX_PENDING)) {
-    const content = TEMPLATES[i++ % TEMPLATES.length](p.habit);
+  const items = habits.flatMap((h) => itemsFor(h, now)).sort((a, b) => a.at.getTime() - b.at.getTime());
+  for (const it of items.slice(0, MAX_PENDING)) {
     await Notifications.scheduleNotificationAsync({
-      content: { ...content, data: { habitId: p.habit.id } },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: p.at,
-        channelId: CHANNEL,
-      },
+      content: it.content,
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: it.at, channelId: CHANNEL },
     });
   }
 }

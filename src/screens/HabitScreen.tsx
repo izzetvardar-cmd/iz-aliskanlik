@@ -4,13 +4,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PathVisual from '../components/PathVisual';
 import { Habit } from '../types';
 import { colors, font } from '../theme';
-import { FREQ_LABEL, isDoneNow, PERIOD_WORD, recentPeriods, strength, streak, TARGET, UNIT_WORD } from '../period';
+import { fmtBefore, planOf, planSummary } from '../plan';
+import { isDoneNow, PERIOD_WORD, recentPeriods, strength, streak, TARGET, UNIT_WORD } from '../period';
 
 interface Props {
   habit: Habit;
   onBack: () => void;
   onToggle: () => void;
   onDelete: () => void;
+  onEdit: () => void;
+  onFocus: () => void;
 }
 
 function stageText(p: number): string {
@@ -22,14 +25,15 @@ function stageText(p: number): string {
   return 'Bu yol artık bir otoyol. İçselleştirdin.';
 }
 
-export default function HabitScreen({ habit, onBack, onToggle, onDelete }: Props) {
+export default function HabitScreen({ habit, onBack, onToggle, onDelete, onEdit, onFocus }: Props) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const done = isDoneNow(habit);
   const p = strength(habit);
   const s = streak(habit);
   const recent = recentPeriods(habit, habit.frequency === 'daily' ? 28 : 12);
-  const hours = habit.reminderHours.map((h) => `${String(h).padStart(2, '0')}:00`).join(' ve ');
+  const plan = planOf(habit);
+  const before = plan.preReminders.length ? plan.preReminders.map((m) => fmtBefore(m)).join(' ve ') + ' önce hatırlatma' : 'ön hatırlatma yok';
 
   const confirmDelete = () => {
     if (Platform.OS === 'web') return onDelete();
@@ -42,18 +46,30 @@ export default function HabitScreen({ habit, onBack, onToggle, onDelete }: Props
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: insets.top + 10, paddingBottom: 140 }}>
-        <Pressable onPress={onBack} hitSlop={12}>
-          <Text style={styles.link}>‹ Geri</Text>
-        </Pressable>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <Pressable onPress={onBack} hitSlop={12}>
+            <Text style={styles.link}>‹ Geri</Text>
+          </Pressable>
+          <Pressable onPress={onEdit} hitSlop={12}>
+            <Text style={styles.link}>Düzenle</Text>
+          </Pressable>
+        </View>
         <Text style={[font.h1, { marginTop: 14 }]}>{habit.name}</Text>
         <Text style={[font.small, { marginTop: 4 }]}>
-          {FREQ_LABEL[habit.frequency]} · hatırlatma {hours}
+          {planSummary(habit)} · {before}
         </Text>
 
         <View style={styles.whyBox}>
           <Text style={styles.whyLabel}>NEDEN</Text>
           <Text style={styles.whyText}>{habit.why}</Text>
         </View>
+
+        {!done && (
+          <Pressable style={styles.focusBtn} onPress={onFocus}>
+            <Text style={styles.focusText}>Odak zamanını başlat</Text>
+            <Text style={styles.focusSub}>{plan.durationMin} dakikalık sakin bir sayaç</Text>
+          </Pressable>
+        )}
 
         <View style={styles.pathCard}>
           <PathVisual progress={p} width={width - 72} height={150} />
@@ -107,6 +123,9 @@ const styles = StyleSheet.create({
   whyBox: { marginTop: 18, backgroundColor: colors.accentSoft, borderRadius: 16, padding: 16 },
   whyLabel: { fontSize: 11, letterSpacing: 2, color: colors.accent, fontWeight: '700', marginBottom: 6 },
   whyText: { fontSize: 18, lineHeight: 26, color: colors.ink, fontStyle: 'italic' },
+  focusBtn: { marginTop: 14, backgroundColor: colors.night, borderRadius: 16, padding: 16 },
+  focusText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  focusSub: { color: 'rgba(255,255,255,0.65)', fontSize: 13, marginTop: 2 },
   pathCard: { marginTop: 16, backgroundColor: colors.card, borderRadius: 20, padding: 16 },
   stage: { ...font.body, marginTop: 6 },
   stats: { flexDirection: 'row', marginTop: 16 },

@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
@@ -7,13 +7,21 @@ import IntroScreen from './src/screens/IntroScreen';
 import NewHabitScreen from './src/screens/NewHabitScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import HabitScreen from './src/screens/HabitScreen';
+import FocusScreen from './src/screens/FocusScreen';
 import { Habit } from './src/types';
 import { isOnboarded, loadHabits, saveHabits, setOnboarded } from './src/storage';
 import { ensurePermission, rescheduleAll, setupChannel } from './src/notifications';
 import { periodKey } from './src/period';
 import { colors } from './src/theme';
 
-type Route = { name: 'loading' } | { name: 'intro' } | { name: 'new' } | { name: 'home' } | { name: 'habit'; id: string };
+type Route =
+  | { name: 'loading' }
+  | { name: 'intro' }
+  | { name: 'new' }
+  | { name: 'edit'; id: string }
+  | { name: 'home' }
+  | { name: 'habit'; id: string }
+  | { name: 'focus'; id: string };
 
 export default function App() {
   const [route, setRoute] = useState<Route>({ name: 'loading' });
@@ -29,14 +37,28 @@ export default function App() {
     })();
   }, []);
 
-  // Bildirime dokunulunca ilgili alışkanlığı aç
+  // Bildirime ya da "Evet, yaptım / Bugün olmadı" düğmelerine dokunulunca
+  // Web'de bildirim yok; bu kanca yalnızca telefonda çalışır (platform sabit olduğu için güvenli)
+  const lastResponse = Platform.OS === 'web' ? null : Notifications.useLastNotificationResponse();
+  const handled = useRef<string | null>(null);
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener((r) => {
-      const id = r.notification.request.content.data?.habitId;
-      if (typeof id === 'string') setRoute({ name: 'habit', id });
-    });
-    return () => sub.remove();
-  }, []);
+    if (!lastResponse || route.name === 'loading') return;
+    const req = lastResponse.notification.request;
+    const key = req.identifier + lastResponse.actionIdentifier;
+    if (handled.current === key) return;
+    handled.current = key;
+    const data = (req.content.data ?? {}) as { habitId?: string; period?: string };
+    if (typeof data.habitId !== 'string') return;
+    const action = lastResponse.actionIdentifier;
+    Notifications.dismissNotificationAsync(req.identifier).catch(() => {});
+    if (action === 'skip') return;
+    if (action === 'done' && data.period) {
+      markDone(data.habitId, data.period);
+      setRoute({ name: 'habit', id: data.habitId });
+      return;
+    }
+    setRoute({ name: 'habit', id: data.habitId });
+  }, [lastResponse, route.name === 'loading']);
 
   // Uygulama öne geldiğinde planı tazele (yeni gün / hafta)
   useEffect(() => {
@@ -51,6 +73,20 @@ export default function App() {
     saveHabits(next);
     rescheduleAll(next).catch(() => {});
   }, []);
+
+  // Belirli bir dönemi tamamlandı say (tekrar çağrılırsa bir şey değişmez)
+  const markDone = (id: string, period?: string) => {
+    setHabits((cur) => {
+      const next = cur.map((h) => {
+        if (h.id !== id) return h;
+        const key = period ?? periodKey(h.frequency);
+        return h.completions.includes(key) ? h : { ...h, completions: [...h.completions, key] };
+      });
+      saveHabits(next);
+      rescheduleAll(next).catch(() => {});
+      return next;
+    });
+  };
 
   const toggle = (id: string) => {
     commit(
@@ -93,6 +129,31 @@ export default function App() {
         }}
       />
     );
+  } else if (route.name === 'edit' && habits.some((h) => h.id === route.id)) {
+    const habit = habits.find((h) => h.id === route.id)!;
+    screen = (
+      <NewHabitScreen
+        canCancel
+        initial={habit}
+        onCancel={() => setRoute({ name: 'habit', id: habit.id })}
+        onSave={(h) => {
+          commit(habits.map((x) => (x.id === h.id ? h : x)));
+          setRoute({ name: 'habit', id: h.id });
+        }}
+      />
+    );
+  } else if (route.name === 'focus' && habits.some((h) => h.id === route.id)) {
+    const habit = habits.find((h) => h.id === route.id)!;
+    screen = (
+      <FocusScreen
+        habit={habit}
+        onClose={() => setRoute({ name: 'habit', id: habit.id })}
+        onComplete={() => {
+          markDone(habit.id);
+          setRoute({ name: 'habit', id: habit.id });
+        }}
+      />
+    );
   } else if (route.name === 'home') {
     screen = (
       <HomeScreen
@@ -104,12 +165,14 @@ export default function App() {
       />
     );
   } else {
-    const habit = habits.find((h) => h.id === route.id);
+    const habit = route.name === 'habit' ? habits.find((h) => h.id === route.id) : undefined;
     screen = habit ? (
       <HabitScreen
         habit={habit}
         onBack={() => setRoute({ name: 'home' })}
         onToggle={() => toggle(habit.id)}
+        onEdit={() => setRoute({ name: 'edit', id: habit.id })}
+        onFocus={() => setRoute({ name: 'focus', id: habit.id })}
         onDelete={() => {
           commit(habits.filter((h) => h.id !== habit.id));
           setRoute({ name: 'home' });
@@ -128,7 +191,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style={route.name === 'intro' || route.name === 'loading' ? 'light' : 'dark'} />
+      <StatusBar style={route.name === 'intro' || route.name === 'loading' || route.name === 'focus' ? 'light' : 'dark'} />
       {screen}
     </SafeAreaProvider>
   );

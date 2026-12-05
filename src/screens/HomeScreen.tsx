@@ -4,7 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PathVisual from '../components/PathVisual';
 import { Habit } from '../types';
 import { colors, font } from '../theme';
-import { FREQ_LABEL, isDoneNow, PERIOD_WORD, strength, streak, UNIT_WORD } from '../period';
+import { planSummary } from '../plan';
+import { isDoneNow, PERIOD_WORD, strength, streak, UNIT_WORD } from '../period';
 
 interface Props {
   habits: Habit[];
@@ -51,7 +52,7 @@ export default function HomeScreen({ habits, onOpen, onToggle, onNew, onReplayIn
                 <View style={{ flex: 1, paddingRight: 10 }}>
                   <Text style={styles.name}>{h.name}</Text>
                   <Text style={font.small}>
-                    {FREQ_LABEL[h.frequency]} · {s > 0 ? `${s} ${UNIT_WORD[h.frequency]} seri` : 'yeni yol'}
+                    {planSummary(h)} · {s > 0 ? `${s} ${UNIT_WORD[h.frequency]} seri` : 'yeni yol'}
                   </Text>
                 </View>
                 <Pressable

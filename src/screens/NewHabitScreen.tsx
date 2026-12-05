@@ -6,61 +6,77 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Frequency, Habit } from '../types';
 import { colors, font } from '../theme';
 import { FREQ_LABEL } from '../period';
+import { fmtBefore, fmtDuration, fmtTime, planOf, WEEKDAYS, whenText } from '../plan';
 
 const EXAMPLES = ['20 dakika kitap okumak', 'Telefonsuz yürüyüş', '10 dakika meditasyon', 'Bir film izlemek, baştan sona', 'Günlük yazmak'];
 const WHY_EXAMPLES = ['Odağımı geri kazanmak için', 'Kendime zaman ayırmak için', 'Daha sakin bir zihin için'];
-const HOURS = [
-  { h: 8, label: 'Sabah', sub: '08:00' },
-  { h: 13, label: 'Öğle', sub: '13:00' },
-  { h: 18, label: 'Akşamüstü', sub: '18:00' },
-  { h: 21, label: 'Akşam', sub: '21:00' },
-];
 const FREQS: { f: Frequency; desc: string }[] = [
   { f: 'daily', desc: 'Her gün bir kez' },
   { f: 'weekly', desc: 'Haftada bir kez' },
   { f: 'monthly', desc: 'Ayda bir kez' },
 ];
+const QUICK_TIMES = [
+  { h: 7, m: 0 }, { h: 8, m: 30 }, { h: 12, m: 30 }, { h: 18, m: 0 }, { h: 20, m: 0 }, { h: 21, m: 30 },
+];
+const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 90];
+const BEFORE = [10, 30, 60, 120, 180];
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 interface Props {
   onCancel: () => void;
   onSave: (h: Habit) => void;
   canCancel: boolean;
+  initial?: Habit;
 }
 
-export default function NewHabitScreen({ onCancel, onSave, canCancel }: Props) {
+export default function NewHabitScreen({ onCancel, onSave, canCancel, initial }: Props) {
   const insets = useSafeAreaInsets();
+  const p0 = initial ? planOf(initial) : null;
   const [step, setStep] = useState(0);
-  const [name, setName] = useState('');
-  const [freq, setFreq] = useState<Frequency>('daily');
-  const [why, setWhy] = useState('');
-  const [hours, setHours] = useState<number[]>([21]);
+  const [name, setName] = useState(initial?.name ?? '');
+  const [freq, setFreq] = useState<Frequency>(initial?.frequency ?? 'daily');
+  const [weekday, setWeekday] = useState(p0?.weekday ?? new Date().getDay());
+  const [monthDay, setMonthDay] = useState(p0?.monthDay ?? 1);
+  const [why, setWhy] = useState(initial?.why ?? '');
+  const [time, setTime] = useState(p0?.time ?? { h: 21, m: 0 });
+  const [duration, setDuration] = useState(p0?.durationMin ?? 20);
+  const [before, setBefore] = useState<number[]>(p0?.preReminders ?? [60]);
+  const STEPS = 5;
 
-  const toggleHour = (h: number) => {
-    setHours((cur) => {
-      if (cur.includes(h)) return cur.filter((x) => x !== h);
-      // Sakin kalmak için en fazla 2 hatırlatma
-      const next = [...cur, h].sort((a, b) => a - b);
-      return next.length > 2 ? next.slice(next.length - 2) : next;
-    });
+  const shiftTime = (mins: number) => {
+    const total = (time.h * 60 + time.m + mins + 1440) % 1440;
+    setTime({ h: Math.floor(total / 60), m: total % 60 });
   };
+  const toggleBefore = (m: number) =>
+    setBefore((cur) => {
+      if (cur.includes(m)) return cur.filter((x) => x !== m);
+      const next = [...cur, m].sort((a, b) => b - a);
+      return next.length > 2 ? next.slice(next.length - 2) : next; // en fazla 2
+    });
 
-  const canNext = [name.trim().length > 1, true, why.trim().length > 2, hours.length > 0][step];
+  const canNext = [name.trim().length > 1, true, why.trim().length > 2, true, true][step];
 
   const next = () => {
     if (!canNext) return;
-    if (step < 3) return setStep(step + 1);
+    if (step < STEPS - 1) return setStep(step + 1);
     onSave({
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: initial?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       name: name.trim(),
       why: why.trim(),
       frequency: freq,
-      reminderHours: hours,
-      createdAt: new Date().toISOString(),
-      completions: [],
+      time,
+      durationMin: duration,
+      preReminders: before,
+      weekday,
+      monthDay,
+      reminderHours: [],
+      createdAt: initial?.createdAt ?? new Date().toISOString(),
+      completions: initial?.completions ?? [],
     });
   };
 
   const back = () => (step === 0 ? onCancel() : setStep(step - 1));
+  const startText = whenText(freq, weekday, monthDay);
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -72,13 +88,13 @@ export default function NewHabitScreen({ onCancel, onSave, canCancel }: Props) {
         ) : (
           <View />
         )}
-        <Text style={font.small}>{step + 1} / 4</Text>
+        <Text style={font.small}>{step + 1} / {STEPS}</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {step === 0 && (
           <>
-            <Text style={font.h1}>Hangi izi bırakmak istiyorsun?</Text>
+            <Text style={font.h1}>{initial ? 'Alışkanlığını düzenle' : 'Hangi izi bırakmak istiyorsun?'}</Text>
             <Text style={[font.body, styles.lead]}>Küçük ve net bir davranış seç. Küçük tekrarlar büyük yollar açar.</Text>
             <TextInput
               value={name}
@@ -86,7 +102,7 @@ export default function NewHabitScreen({ onCancel, onSave, canCancel }: Props) {
               placeholder="Örn. 20 dakika kitap okumak"
               placeholderTextColor="#A8A29E"
               style={styles.input}
-              autoFocus
+              autoFocus={!initial}
               returnKeyType="next"
               onSubmitEditing={next}
             />
@@ -103,13 +119,37 @@ export default function NewHabitScreen({ onCancel, onSave, canCancel }: Props) {
         {step === 1 && (
           <>
             <Text style={font.h1}>Ne sıklıkla?</Text>
-            <Text style={[font.body, styles.lead]}>Dönem içinde "Tamamladım" diyene kadar ara ara hatırlatırım. Tamamladığında o dönem boyunca sessiz kalırım.</Text>
+            <Text style={[font.body, styles.lead]}>Tamamladığın dönem boyunca sessiz kalırım, bir sonraki dönem yeniden hatırlatırım.</Text>
             {FREQS.map(({ f, desc }) => (
               <Pressable key={f} onPress={() => setFreq(f)} style={[styles.option, freq === f && styles.optionOn]}>
                 <Text style={[styles.optionTitle, freq === f && { color: colors.accent }]}>{FREQ_LABEL[f]}</Text>
                 <Text style={font.small}>{desc}</Text>
               </Pressable>
             ))}
+            {freq === 'weekly' && (
+              <>
+                <Text style={styles.label}>Hangi gün?</Text>
+                <View style={styles.chips}>
+                  {WEEK_ORDER.map((d) => (
+                    <Pressable key={d} onPress={() => setWeekday(d)} style={[styles.pill, weekday === d && styles.pillOn]}>
+                      <Text style={[styles.pillText, weekday === d && styles.pillTextOn]}>{WEEKDAYS[d]}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            )}
+            {freq === 'monthly' && (
+              <>
+                <Text style={styles.label}>Ayın kaçında?</Text>
+                <View style={styles.chips}>
+                  {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                    <Pressable key={d} onPress={() => setMonthDay(d)} style={[styles.day, monthDay === d && styles.pillOn]}>
+                      <Text style={[styles.pillText, monthDay === d && styles.pillTextOn]}>{d}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            )}
           </>
         )}
 
@@ -117,7 +157,7 @@ export default function NewHabitScreen({ onCancel, onSave, canCancel }: Props) {
           <>
             <Text style={font.h1}>Bunu neden istiyorsun?</Text>
             <Text style={[font.body, styles.lead]}>
-              Odak, tekrarı kalıcı kılan şeydir. Yazdığın cümle her hatırlatıcıda karşına çıkacak, o yüzden kendi sesinle yaz.
+              Odak, tekrarı kalıcı kılan şeydir. Yazdığın cümle hatırlatıcılarında karşına çıkacak, o yüzden kendi sesinle yaz.
             </Text>
             <TextInput
               value={why}
@@ -126,7 +166,7 @@ export default function NewHabitScreen({ onCancel, onSave, canCancel }: Props) {
               placeholderTextColor="#A8A29E"
               style={[styles.input, { minHeight: 120, textAlignVertical: 'top' }]}
               multiline
-              autoFocus
+              autoFocus={!initial}
             />
             <View style={styles.chips}>
               {WHY_EXAMPLES.map((e) => (
@@ -140,37 +180,89 @@ export default function NewHabitScreen({ onCancel, onSave, canCancel }: Props) {
 
         {step === 3 && (
           <>
-            <Text style={font.h1}>Ne zaman hatırlatayım?</Text>
+            <Text style={font.h1}>Ne zaman yapacaksın?</Text>
             <Text style={[font.body, styles.lead]}>
-              En fazla iki zaman seçebilirsin. Az ama anlamlı dokunuşlar: bildirim yağmuru yok.
+              Günün hangi saatinde yapmak istiyorsun? Aynı saatte tekrar etmek, beynin bu yolu daha hızlı tanımasını sağlar.
             </Text>
-            <View style={styles.hourGrid}>
-              {HOURS.map(({ h, label, sub }) => {
-                const on = hours.includes(h);
+            <View style={styles.clock}>
+              <Pressable onPress={() => shiftTime(-60)} style={styles.stepBtn}><Text style={styles.stepTxt}>−1 sa</Text></Pressable>
+              <Pressable onPress={() => shiftTime(-15)} style={styles.stepBtn}><Text style={styles.stepTxt}>−15</Text></Pressable>
+              <Text style={styles.clockText}>{fmtTime(time)}</Text>
+              <Pressable onPress={() => shiftTime(15)} style={styles.stepBtn}><Text style={styles.stepTxt}>+15</Text></Pressable>
+              <Pressable onPress={() => shiftTime(60)} style={styles.stepBtn}><Text style={styles.stepTxt}>+1 sa</Text></Pressable>
+            </View>
+            <View style={[styles.chips, { justifyContent: 'center' }]}>
+              {QUICK_TIMES.map((t) => {
+                const on = t.h === time.h && t.m === time.m;
                 return (
-                  <Pressable key={h} onPress={() => toggleHour(h)} style={[styles.hour, on && styles.optionOn]}>
-                    <Text style={[styles.optionTitle, on && { color: colors.accent }]}>{label}</Text>
-                    <Text style={font.small}>{sub}</Text>
+                  <Pressable key={fmtTime(t)} onPress={() => setTime(t)} style={[styles.pill, on && styles.pillOn]}>
+                    <Text style={[styles.pillText, on && styles.pillTextOn]}>{fmtTime(t)}</Text>
                   </Pressable>
                 );
               })}
             </View>
-            <View style={styles.preview}>
-              <Text style={styles.previewApp}>İZ · şimdi</Text>
-              <Text style={styles.previewTitle}>{name || 'Alışkanlığın'}</Text>
-              <Text style={styles.previewBody}>Hatırla: {why || 'senin nedenin'}</Text>
+            <Text style={styles.label}>Ne kadar sürecek?</Text>
+            <View style={styles.chips}>
+              {DURATIONS.map((d) => (
+                <Pressable key={d} onPress={() => setDuration(d)} style={[styles.pill, duration === d && styles.pillOn]}>
+                  <Text style={[styles.pillText, duration === d && styles.pillTextOn]}>{fmtDuration(d)}</Text>
+                </Pressable>
+              ))}
             </View>
-            <Text style={[font.small, { marginTop: 8 }]}>Bildirimin buna benzer görünecek.</Text>
+            <Text style={[font.small, { marginTop: 10 }]}>İpucu: Küçük başla. Kısa ama her gün, uzun ama ara sıradan daha güçlü bir yol açar.</Text>
+          </>
+        )}
+
+        {step === 4 && (
+          <>
+            <Text style={font.h1}>Ne kadar önce hatırlatayım?</Text>
+            <Text style={[font.body, styles.lead]}>
+              En fazla iki ön hatırlatma seçebilirsin. Saat gelince "Zamanı geldi" derim, bitince de "Yaptın mı?" diye sorarım.
+            </Text>
+            <View style={styles.chips}>
+              {BEFORE.map((m) => {
+                const on = before.includes(m);
+                return (
+                  <Pressable key={m} onPress={() => toggleBefore(m)} style={[styles.pill, on && styles.pillOn]}>
+                    <Text style={[styles.pillText, on && styles.pillTextOn]}>{fmtBefore(m)} önce</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.timeline}>
+              <Text style={styles.tlHead}>{startText}, akışın şöyle olacak:</Text>
+              {[...before].sort((a, b) => b - a).map((m) => (
+                <TL key={m} time={fmtTime(minus(time, m))} text={`Hatırlatma: "${why || 'senin nedenin'}"`} />
+              ))}
+              <TL time={fmtTime(time)} text={`Zamanı geldi: ${name || 'alışkanlığın'} (${fmtDuration(duration)})`} strong />
+              <TL time={fmtTime(minus(time, -(duration + 5)))} text='"Yaptın mı?" sorusu: Evet, yaptım / Bugün olmadı' />
+            </View>
           </>
         )}
       </ScrollView>
 
       <View style={{ padding: 20, paddingBottom: insets.bottom + 16 }}>
         <Pressable onPress={next} style={[styles.cta, !canNext && { opacity: 0.4 }]}>
-          <Text style={styles.ctaText}>{step < 3 ? 'Devam' : 'Yola çık'}</Text>
+          <Text style={styles.ctaText}>{step < STEPS - 1 ? 'Devam' : initial ? 'Kaydet' : 'Yola çık'}</Text>
         </Pressable>
       </View>
     </KeyboardAvoidingView>
+  );
+}
+
+function minus(t: { h: number; m: number }, mins: number) {
+  const total = (t.h * 60 + t.m - mins + 1440 * 2) % 1440;
+  return { h: Math.floor(total / 60), m: total % 60 };
+}
+
+function TL({ time, text, strong }: { time: string; text: string; strong?: boolean }) {
+  return (
+    <View style={styles.tlRow}>
+      <Text style={[styles.tlTime, strong && { color: colors.accent }]}>{time}</Text>
+      <View style={[styles.tlDot, strong && { backgroundColor: colors.accent }]} />
+      <Text style={[styles.tlText, strong && { fontWeight: '700' }]}>{text}</Text>
+    </View>
   );
 }
 
@@ -179,29 +271,34 @@ const styles = StyleSheet.create({
   link: { color: colors.accent, fontSize: 16, fontWeight: '600' },
   body: { padding: 20, paddingTop: 16 },
   lead: { color: colors.muted, marginTop: 10, marginBottom: 22 },
+  label: { fontSize: 15, fontWeight: '700', color: colors.ink, marginTop: 22, marginBottom: 2 },
   input: {
     backgroundColor: colors.card, borderRadius: 14, padding: 16, fontSize: 17, color: colors.ink,
     borderWidth: 1, borderColor: colors.faint,
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   chip: { backgroundColor: colors.accentSoft, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20 },
   chipText: { color: colors.accent, fontSize: 14 },
+  pill: { backgroundColor: colors.card, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 2, borderColor: 'transparent' },
+  day: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
+  pillOn: { borderColor: colors.accent, backgroundColor: '#F1F8F5' },
+  pillText: { fontSize: 15, color: colors.ink, fontWeight: '600' },
+  pillTextOn: { color: colors.accent },
   option: {
     backgroundColor: colors.card, borderRadius: 14, padding: 18, marginBottom: 10, borderWidth: 2, borderColor: 'transparent',
   },
   optionOn: { borderColor: colors.accent, backgroundColor: '#F1F8F5' },
   optionTitle: { fontSize: 17, fontWeight: '700', color: colors.ink, marginBottom: 3 },
-  hourGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  hour: {
-    width: '47%', backgroundColor: colors.card, borderRadius: 14, padding: 16, borderWidth: 2, borderColor: 'transparent',
-  },
-  preview: {
-    marginTop: 26, backgroundColor: 'rgba(255,255,255,0.9)', borderRadius: 18, padding: 14,
-    shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2,
-  },
-  previewApp: { fontSize: 11, color: colors.muted, letterSpacing: 1, marginBottom: 4 },
-  previewTitle: { fontSize: 15, fontWeight: '700', color: colors.ink },
-  previewBody: { fontSize: 14, color: colors.ink, marginTop: 2 },
+  clock: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: colors.card, borderRadius: 20, paddingVertical: 18 },
+  clockText: { fontSize: 44, fontWeight: '800', color: colors.ink, marginHorizontal: 6, fontVariant: ['tabular-nums'] },
+  stepBtn: { backgroundColor: colors.accentSoft, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 8, minWidth: 44, alignItems: 'center' },
+  stepTxt: { color: colors.accent, fontWeight: '700', fontSize: 13 },
+  timeline: { marginTop: 26, backgroundColor: colors.card, borderRadius: 18, padding: 16, gap: 12 },
+  tlHead: { ...font.small, marginBottom: 2 },
+  tlRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  tlTime: { width: 50, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
+  tlDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.faint },
+  tlText: { flex: 1, fontSize: 14, color: colors.ink, lineHeight: 20 },
   cta: { backgroundColor: colors.accent, paddingVertical: 17, borderRadius: 16, alignItems: 'center' },
   ctaText: { color: '#fff', fontSize: 17, fontWeight: '700' },
 });
