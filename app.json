@@ -1,25 +1,38 @@
 {
   "expo": {
-    "name": "iz",
-    "slug": "iz",
+    "name": "İz",
+    "slug": "iz-aliskanlik",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "app.iz.aliskanlik"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#14201D",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "app.iz.aliskanlik"
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "splash": {
+      "backgroundColor": "#14201D"
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "color": "#3F7A6B"
+        }
+      ]
+    ]
   }
 }
