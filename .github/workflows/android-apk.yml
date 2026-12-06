@@ -23,6 +23,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: npm ci
+      - name: Derleme numarasını uygulamaya yaz (güncelleme uyarısı için)
+        run: echo 'export const BUILD: number = ${{ github.run_number }};' > src/buildInfo.ts
       - run: npx expo prebuild --platform android --no-install
       - name: Sign with v1+v2 (bazı Xiaomi kurucuları için) ve sürüm numarası
         run: |
