@@ -9,6 +9,8 @@ import HomeScreen from './src/screens/HomeScreen';
 import HabitScreen from './src/screens/HabitScreen';
 import FocusScreen from './src/screens/FocusScreen';
 import NotifHelpScreen from './src/screens/NotifHelpScreen';
+import LicenseScreen from './src/screens/LicenseScreen';
+import { current as currentLicense, License } from './src/license';
 import { Habit } from './src/types';
 import { isOnboarded, loadHabits, saveHabits, setOnboarded } from './src/storage';
 import { ensurePermission, getStatus, rescheduleAll, setupChannel } from './src/notifications';
@@ -23,7 +25,8 @@ type Route =
   | { name: 'home' }
   | { name: 'habit'; id: string }
   | { name: 'focus'; id: string }
-  | { name: 'notif' };
+  | { name: 'notif' }
+  | { name: 'license'; lic?: License; msg?: string };
 
 export default function App() {
   const [route, setRoute] = useState<Route>({ name: 'loading' });
@@ -40,6 +43,15 @@ export default function App() {
       await setupChannel().catch(() => {});
       const [list, onboarded] = await Promise.all([loadHabits(), isOnboarded()]);
       setHabits(list);
+      // Lisans kilidi (yalnızca telefonda). Kayıtlara dokunmaz.
+      if (Platform.OS !== 'web') {
+        const L = await currentLicense();
+        if (L.state !== 'ok') {
+          if (L.msg && /doldu/.test(L.msg)) Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
+          setRoute({ name: 'license', lic: L.lic, msg: L.msg });
+          return;
+        }
+      }
       if (list.length && onboarded) await ensurePermission().catch(() => false);
       rescheduleAll(list).catch(() => {});
       checkNotif();
@@ -52,7 +64,7 @@ export default function App() {
   const lastResponse = Platform.OS === 'web' ? null : Notifications.useLastNotificationResponse();
   const handled = useRef<string | null>(null);
   useEffect(() => {
-    if (!lastResponse || route.name === 'loading') return;
+    if (!lastResponse || route.name === 'loading' || route.name === 'license') return;
     const req = lastResponse.notification.request;
     const key = req.identifier + lastResponse.actionIdentifier;
     if (handled.current === key) return;
@@ -68,12 +80,16 @@ export default function App() {
       return;
     }
     setRoute({ name: 'habit', id: data.habitId });
-  }, [lastResponse, route.name === 'loading']);
+  }, [lastResponse, route.name === 'loading' || route.name === 'license']);
 
   // Uygulama öne geldiğinde planı tazele (yeni gün / hafta)
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') {
+        if (Platform.OS !== 'web')
+          currentLicense().then((L) => {
+            if (L.state !== 'ok') setRoute((r) => (r.name === 'license' ? r : { name: 'license', lic: L.lic, msg: L.msg }));
+          });
         loadHabits().then((l) => rescheduleAll(l).catch(() => {}));
         checkNotif();
       }
@@ -114,8 +130,20 @@ export default function App() {
     );
   };
 
+  // Lisans açıldıktan sonra normal açılış akışı
+  const afterUnlock = async () => {
+    const [list, onboarded] = await Promise.all([loadHabits(), isOnboarded()]);
+    setHabits(list);
+    if (list.length && onboarded) await ensurePermission().catch(() => false);
+    rescheduleAll(list).catch(() => {});
+    checkNotif();
+    setRoute(!onboarded ? { name: 'intro' } : list.length ? { name: 'home' } : { name: 'new' });
+  };
+
   let screen: React.ReactNode = null;
-  if (route.name === 'loading') {
+  if (route.name === 'license') {
+    screen = <LicenseScreen key={route.lic?.kod ?? 'yeni'} initial={route.lic} initialMsg={route.msg} onUnlocked={afterUnlock} />;
+  } else if (route.name === 'loading') {
     screen = (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.night }}>
         <ActivityIndicator color="#8FD3BF" />
@@ -219,7 +247,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style={route.name === 'intro' || route.name === 'loading' || route.name === 'focus' ? 'light' : 'dark'} />
+      <StatusBar style={route.name === 'intro' || route.name === 'loading' || route.name === 'license' || route.name === 'focus' ? 'light' : 'dark'} />
       {screen}
     </SafeAreaProvider>
   );

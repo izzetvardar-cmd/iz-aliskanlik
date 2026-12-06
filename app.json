@@ -4,6 +4,7 @@
     "slug": "iz-aliskanlik",
     "version": "1.0.0",
     "orientation": "portrait",
+    "scheme": "iz",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
