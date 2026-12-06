@@ -4,7 +4,8 @@ import { Habit } from './types';
 import { periodKey } from './period';
 import { fmtBefore, fmtDuration, planOf, upcomingStarts } from './plan';
 
-const CHANNEL = 'hatirlatici';
+// Kanal önemi sonradan değiştirilemediği için yeni kimlik (öne çıkan bildirim)
+const CHANNEL = 'hatirlatici-v2';
 export const CHECKIN = 'yaptin-mi';
 /** iOS en fazla 64 bekleyen bildirime izin veriyor; biz sakin kalıyoruz. */
 const MAX_PENDING = 60;
@@ -24,7 +25,9 @@ export async function setupChannel() {
     await Notifications.setNotificationChannelAsync(CHANNEL, {
       name: 'Hatırlatıcılar',
       importance: Notifications.AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 150, 250],
     });
+    await Notifications.deleteNotificationChannelAsync('hatirlatici').catch(() => {});
   }
   // "Yaptın mı?" bildirimindeki düğmeler
   await Notifications.setNotificationCategoryAsync(CHECKIN, [
@@ -40,6 +43,51 @@ export async function ensurePermission(): Promise<boolean> {
   if (!current.canAskAgain) return false;
   const req = await Notifications.requestPermissionsAsync();
   return req.granted;
+}
+
+export interface NotifStatus {
+  allowed: boolean;
+  exact: boolean;
+}
+
+/** Bildirim izni ve tam zamanlı alarm izni */
+export async function getStatus(): Promise<NotifStatus> {
+  if (Platform.OS === 'web') return { allowed: false, exact: false };
+  const allowed = (await Notifications.getPermissionsAsync()).granted;
+  let exact = true;
+  if (Platform.OS === 'android') {
+    try {
+      exact = (await Notifications.getExactAlarmPermissionsAsync()).granted;
+    } catch {
+      exact = true;
+    }
+  }
+  return { allowed, exact };
+}
+
+export async function requestExact(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  try {
+    return (await Notifications.requestExactAlarmPermissionsAsync()).granted;
+  } catch {
+    return false;
+  }
+}
+
+/** Birkaç saniye sonra deneme bildirimi */
+export async function sendTest(seconds = 15): Promise<boolean> {
+  if (!(await ensurePermission())) return false;
+  await setupChannel().catch(() => {});
+  await Notifications.scheduleNotificationAsync({
+    content: { title: 'Deneme bildirimi', body: 'Bunu görüyorsan hatırlatmaların zamanında gelecek demektir 🌱' },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: Date.now() + seconds * 1000,
+      channelId: CHANNEL,
+      delivery: 'alarmClock',
+    },
+  });
+  return true;
 }
 
 const lower = (s: string) => s.charAt(0).toLocaleLowerCase('tr') + s.slice(1);
@@ -95,7 +143,13 @@ function itemsFor(h: Habit, now: Date): Item[] {
  */
 export async function rescheduleAll(habits: Habit[]): Promise<void> {
   if (Platform.OS === 'web') return;
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  // Sadece alışkanlık hatırlatmalarını sil (deneme bildirimi kalsın)
+  const pending = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(
+    pending
+      .filter((n) => typeof (n.content.data as { habitId?: unknown } | null)?.habitId === 'string')
+      .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
+  );
   const perm = await Notifications.getPermissionsAsync();
   if (!perm.granted) return;
 
@@ -104,7 +158,8 @@ export async function rescheduleAll(habits: Habit[]): Promise<void> {
   for (const it of items.slice(0, MAX_PENDING)) {
     await Notifications.scheduleNotificationAsync({
       content: it.content,
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: it.at, channelId: CHANNEL },
+      // alarmClock: Xiaomi/HyperOS gibi pil tasarrufu sert olan telefonlarda da tam vaktinde gelir
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: it.at, channelId: CHANNEL, delivery: 'alarmClock' },
     });
   }
 }

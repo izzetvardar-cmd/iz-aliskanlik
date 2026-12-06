@@ -8,9 +8,10 @@ import NewHabitScreen from './src/screens/NewHabitScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import HabitScreen from './src/screens/HabitScreen';
 import FocusScreen from './src/screens/FocusScreen';
+import NotifHelpScreen from './src/screens/NotifHelpScreen';
 import { Habit } from './src/types';
 import { isOnboarded, loadHabits, saveHabits, setOnboarded } from './src/storage';
-import { ensurePermission, rescheduleAll, setupChannel } from './src/notifications';
+import { ensurePermission, getStatus, rescheduleAll, setupChannel } from './src/notifications';
 import { periodKey } from './src/period';
 import { colors } from './src/theme';
 
@@ -21,18 +22,27 @@ type Route =
   | { name: 'edit'; id: string }
   | { name: 'home' }
   | { name: 'habit'; id: string }
-  | { name: 'focus'; id: string };
+  | { name: 'focus'; id: string }
+  | { name: 'notif' };
 
 export default function App() {
   const [route, setRoute] = useState<Route>({ name: 'loading' });
   const [habits, setHabits] = useState<Habit[]>([]);
+  const [notifOk, setNotifOk] = useState<boolean | undefined>(undefined);
+  const checkNotif = useCallback(() => {
+    getStatus()
+      .then((s) => setNotifOk(s.allowed && s.exact))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     (async () => {
       await setupChannel().catch(() => {});
       const [list, onboarded] = await Promise.all([loadHabits(), isOnboarded()]);
       setHabits(list);
+      if (list.length && onboarded) await ensurePermission().catch(() => false);
       rescheduleAll(list).catch(() => {});
+      checkNotif();
       setRoute(!onboarded ? { name: 'intro' } : list.length ? { name: 'home' } : { name: 'new' });
     })();
   }, []);
@@ -63,7 +73,10 @@ export default function App() {
   // Uygulama öne geldiğinde planı tazele (yeni gün / hafta)
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') loadHabits().then((l) => rescheduleAll(l).catch(() => {}));
+      if (s === 'active') {
+        loadHabits().then((l) => rescheduleAll(l).catch(() => {}));
+        checkNotif();
+      }
     });
     return () => sub.remove();
   }, []);
@@ -125,6 +138,7 @@ export default function App() {
         onSave={async (h) => {
           await ensurePermission().catch(() => false);
           commit([...habits, h]);
+          checkNotif();
           setRoute({ name: 'home' });
         }}
       />
@@ -154,6 +168,16 @@ export default function App() {
         }}
       />
     );
+  } else if (route.name === 'notif') {
+    screen = (
+      <NotifHelpScreen
+        onBack={() => setRoute({ name: 'home' })}
+        onChanged={() => {
+          checkNotif();
+          rescheduleAll(habits).catch(() => {});
+        }}
+      />
+    );
   } else if (route.name === 'home') {
     screen = (
       <HomeScreen
@@ -162,6 +186,8 @@ export default function App() {
         onToggle={toggle}
         onNew={() => setRoute({ name: 'new' })}
         onReplayIntro={() => setRoute({ name: 'intro' })}
+        notifOk={notifOk}
+        onNotifHelp={() => setRoute({ name: 'notif' })}
       />
     );
   } else {
@@ -185,6 +211,8 @@ export default function App() {
         onToggle={toggle}
         onNew={() => setRoute({ name: 'new' })}
         onReplayIntro={() => setRoute({ name: 'intro' })}
+        notifOk={notifOk}
+        onNotifHelp={() => setRoute({ name: 'notif' })}
       />
     );
   }

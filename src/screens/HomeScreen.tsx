@@ -13,6 +13,8 @@ interface Props {
   onToggle: (id: string) => void;
   onNew: () => void;
   onReplayIntro: () => void;
+  notifOk?: boolean;
+  onNotifHelp: () => void;
 }
 
 const QUOTES = [
@@ -22,7 +24,7 @@ const QUOTES = [
   'Angaryayı devret, düşünmeyi kendinde tut.',
 ];
 
-export default function HomeScreen({ habits, onOpen, onToggle, onNew, onReplayIntro }: Props) {
+export default function HomeScreen({ habits, onOpen, onToggle, onNew, onReplayIntro, notifOk, onNotifHelp }: Props) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const today = new Date();
@@ -35,6 +37,12 @@ export default function HomeScreen({ habits, onOpen, onToggle, onNew, onReplayIn
         <Text style={styles.date}>{dateStr}</Text>
         <Text style={styles.logo}>İz</Text>
         <Text style={styles.quote}>{quote}</Text>
+        {Platform.OS !== 'web' && notifOk === false && habits.length > 0 && (
+          <Pressable style={styles.alert} onPress={onNotifHelp}>
+            <Text style={styles.alertTitle}>Hatırlatmalar sana ulaşmayabilir</Text>
+            <Text style={styles.alertText}>Bildirim izinleri eksik. Düzeltmek için dokun, bir dakika sürer.</Text>
+          </Pressable>
+        )}
         {Platform.OS === 'web' && (
           <View style={styles.webNote}>
             <Text style={styles.webNoteText}>
@@ -82,6 +90,11 @@ export default function HomeScreen({ habits, onOpen, onToggle, onNew, onReplayIn
         <Pressable onPress={onReplayIntro} style={{ marginTop: 18, alignSelf: 'center' }}>
           <Text style={styles.link}>Nasıl çalışır? Anlatımı yeniden izle</Text>
         </Pressable>
+        {Platform.OS !== 'web' && (
+          <Pressable onPress={onNotifHelp} style={{ marginTop: 14, alignSelf: 'center' }}>
+            <Text style={styles.link}>Bildirimler gelmiyor mu? Ayarlar ve deneme</Text>
+          </Pressable>
+        )}
       </ScrollView>
 
       <Pressable onPress={onNew} style={[styles.fab, { bottom: insets.bottom + 20 }]}>
@@ -109,6 +122,9 @@ const styles = StyleSheet.create({
   checkText: { fontSize: 22, fontWeight: '700', color: colors.accent },
   why: { ...font.body, fontSize: 15, color: colors.ink, opacity: 0.8, marginTop: 4 },
   status: { ...font.small, marginTop: 8 },
+  alert: { backgroundColor: '#FBEDE7', borderRadius: 16, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: '#F0C9BA' },
+  alertTitle: { fontSize: 15, fontWeight: '700', color: '#8A4530' },
+  alertText: { fontSize: 13, lineHeight: 19, color: '#8A4530', marginTop: 3 },
   webNote: { backgroundColor: '#FBEDE7', borderRadius: 14, padding: 12, marginBottom: 16 },
   webNoteText: { fontSize: 13, lineHeight: 19, color: '#8A4530' },
   empty: { backgroundColor: colors.card, borderRadius: 20, padding: 20 },
