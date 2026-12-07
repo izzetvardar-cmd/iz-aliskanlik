@@ -88,7 +88,11 @@ export default function NewHabitScreen({ onCancel, onSave, canCancel, initial }:
         ) : (
           <View />
         )}
-        <Text style={font.small}>{step + 1} / {STEPS}</Text>
+        <View style={{ flexDirection: 'row', gap: 5 }}>
+          {Array.from({ length: STEPS }, (_, i) => (
+            <View key={i} style={[styles.seg, i <= step && { backgroundColor: colors.accent }]} />
+          ))}
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -100,7 +104,7 @@ export default function NewHabitScreen({ onCancel, onSave, canCancel, initial }:
               value={name}
               onChangeText={setName}
               placeholder="Örn. 20 dakika kitap okumak"
-              placeholderTextColor="#A8A29E"
+              placeholderTextColor={colors.muted}
               style={styles.input}
               autoFocus={!initial}
               returnKeyType="next"
@@ -118,11 +122,11 @@ export default function NewHabitScreen({ onCancel, onSave, canCancel, initial }:
 
         {step === 1 && (
           <>
-            <Text style={font.h1}>Ne sıklıkla?</Text>
+            <Text style={font.h1}>Ne sıklıkla <Text style={styles.em}>dokunalım?</Text></Text>
             <Text style={[font.body, styles.lead]}>Tamamladığın dönem boyunca sessiz kalırım, bir sonraki dönem yeniden hatırlatırım.</Text>
             {FREQS.map(({ f, desc }) => (
               <Pressable key={f} onPress={() => setFreq(f)} style={[styles.option, freq === f && styles.optionOn]}>
-                <Text style={[styles.optionTitle, freq === f && { color: colors.accent }]}>{FREQ_LABEL[f]}</Text>
+                <Text style={styles.optionTitle}>{FREQ_LABEL[f]}</Text>
                 <Text style={font.small}>{desc}</Text>
               </Pressable>
             ))}
@@ -163,7 +167,7 @@ export default function NewHabitScreen({ onCancel, onSave, canCancel, initial }:
               value={why}
               onChangeText={setWhy}
               placeholder="Örn. Dikkatimi yeniden toplayabilmek ve hayal kurmaya vakit ayırmak için"
-              placeholderTextColor="#A8A29E"
+              placeholderTextColor={colors.muted}
               style={[styles.input, { minHeight: 120, textAlignVertical: 'top' }]}
               multiline
               autoFocus={!initial}
@@ -268,37 +272,39 @@ function TL({ time, text, strong }: { time: string; text: string; strong?: boole
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 6 },
-  link: { color: colors.accent, fontSize: 16, fontWeight: '600' },
+  link: { color: colors.ink2, fontSize: 16, fontWeight: '600' },
+  seg: { width: 18, height: 5, borderRadius: 3, backgroundColor: colors.faint },
+  em: { fontFamily: 'Fraunces-Italic', color: colors.accent },
   body: { padding: 20, paddingTop: 16 },
   lead: { color: colors.muted, marginTop: 10, marginBottom: 22 },
   label: { fontSize: 15, fontWeight: '700', color: colors.ink, marginTop: 22, marginBottom: 2 },
   input: {
-    backgroundColor: colors.card, borderRadius: 14, padding: 16, fontSize: 17, color: colors.ink,
+    backgroundColor: colors.card, borderRadius: 18, padding: 16, fontSize: 17, color: colors.ink,
     borderWidth: 1, borderColor: colors.faint,
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  chip: { backgroundColor: colors.accentSoft, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20 },
-  chipText: { color: colors.accent, fontSize: 14 },
+  chip: { backgroundColor: colors.faint, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20 },
+  chipText: { color: colors.ink2, fontSize: 14, fontWeight: '500' },
   pill: { backgroundColor: colors.card, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 2, borderColor: 'transparent' },
   day: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
-  pillOn: { borderColor: colors.accent, backgroundColor: '#F1F8F5' },
+  pillOn: { borderColor: colors.ink, backgroundColor: colors.card },
   pillText: { fontSize: 15, color: colors.ink, fontWeight: '600' },
-  pillTextOn: { color: colors.accent },
+  pillTextOn: { color: colors.ink },
   option: {
-    backgroundColor: colors.card, borderRadius: 14, padding: 18, marginBottom: 10, borderWidth: 2, borderColor: 'transparent',
+    backgroundColor: colors.card, borderRadius: 22, padding: 18, marginBottom: 10, borderWidth: 2, borderColor: 'transparent',
   },
-  optionOn: { borderColor: colors.accent, backgroundColor: '#F1F8F5' },
+  optionOn: { borderColor: colors.ink },
   optionTitle: { fontSize: 17, fontWeight: '700', color: colors.ink, marginBottom: 3 },
   clock: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: colors.card, borderRadius: 20, paddingVertical: 18 },
-  clockText: { fontSize: 44, fontWeight: '800', color: colors.ink, marginHorizontal: 6, fontVariant: ['tabular-nums'] },
-  stepBtn: { backgroundColor: colors.accentSoft, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 8, minWidth: 44, alignItems: 'center' },
-  stepTxt: { color: colors.accent, fontWeight: '700', fontSize: 13 },
-  timeline: { marginTop: 26, backgroundColor: colors.card, borderRadius: 18, padding: 16, gap: 12 },
+  clockText: { fontSize: 46, fontFamily: 'Fraunces-Medium', color: colors.ink, marginHorizontal: 6, fontVariant: ['tabular-nums'] },
+  stepBtn: { backgroundColor: colors.faint, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 8, minWidth: 44, alignItems: 'center' },
+  stepTxt: { color: colors.ink2, fontWeight: '700', fontSize: 13 },
+  timeline: { marginTop: 26, backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 12 },
   tlHead: { ...font.small, marginBottom: 2 },
   tlRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   tlTime: { width: 50, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
   tlDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.faint },
   tlText: { flex: 1, fontSize: 14, color: colors.ink, lineHeight: 20 },
-  cta: { backgroundColor: colors.accent, paddingVertical: 17, borderRadius: 16, alignItems: 'center' },
-  ctaText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  cta: { backgroundColor: colors.ink, paddingVertical: 17, borderRadius: 28, alignItems: 'center' },
+  ctaText: { color: colors.bg, fontSize: 17, fontWeight: '700' },
 });

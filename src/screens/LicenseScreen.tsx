@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme';
 import { check, fmt, hide, License, OWNER, parse, saveStored, verifyGoogleToken, VERIFY_URL } from '../license';
 
-const GREEN = '#8FD3BF';
+const GREEN = colors.accentSoft;
 
 /** Lisans kilidi: kod + (lisans bir Google hesabına bağlıysa) o hesapla bir kez giriş */
 export default function LicenseScreen({
@@ -94,7 +94,7 @@ export default function LicenseScreen({
               value={code}
               onChangeText={setCode}
               placeholder="ISG-…"
-              placeholderTextColor="#6F817B"
+              placeholderTextColor={colors.nightMuted}
               autoCapitalize="none"
               autoCorrect={false}
               multiline
@@ -139,7 +139,7 @@ export default function LicenseScreen({
                 setCode('');
               }}
             >
-              <Text style={[s.btnText, { color: '#F3F1EA' }]}>Başka kod gir</Text>
+              <Text style={[s.btnText, { color: colors.bg }]}>Başka kod gir</Text>
             </Pressable>
             <View style={{ flex: 1, minHeight: 24 }} />
             <Text style={s.small}>İnternet yalnızca bu ilk doğrulamada gerekir. Sonra İz internetsiz de açılır.</Text>
@@ -151,26 +151,26 @@ export default function LicenseScreen({
 }
 
 const s = StyleSheet.create({
-  h1: { fontSize: 32, fontWeight: '800', color: '#F3F1EA', marginBottom: 12 },
-  p: { fontSize: 15.5, lineHeight: 23, color: '#D5DDD9', marginBottom: 14 },
+  h1: { fontSize: 32, fontFamily: 'Fraunces-Medium', color: colors.bg, marginBottom: 12 },
+  p: { fontSize: 15.5, lineHeight: 23, color: colors.nightText, marginBottom: 14 },
   b: { fontWeight: '700', color: '#FFFFFF' },
   input: {
     minHeight: 96,
     borderWidth: 1,
-    borderColor: '#2B3F39',
-    backgroundColor: '#1B2A26',
-    borderRadius: 12,
+    borderColor: colors.nightLine,
+    backgroundColor: '#22162A',
+    borderRadius: 16,
     padding: 12,
-    color: '#F3F1EA',
+    color: colors.bg,
     fontSize: 13,
     fontFamily: Platform.OS === 'android' ? 'monospace' : undefined,
     textAlignVertical: 'top',
   },
   err: { color: '#FF8A80', fontSize: 14, minHeight: 20, marginTop: 8 },
-  btn: { backgroundColor: colors.accent, borderRadius: 14, paddingVertical: 15, alignItems: 'center', marginTop: 10 },
-  ghost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#2B3F39' },
+  btn: { backgroundColor: colors.accent, borderRadius: 26, paddingVertical: 15, alignItems: 'center', marginTop: 10 },
+  ghost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.nightLine },
   btnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  small: { fontSize: 12.5, color: '#A9B8B2', lineHeight: 18 },
+  small: { fontSize: 12.5, color: colors.nightMuted, lineHeight: 18 },
   box: { borderLeftWidth: 2, borderLeftColor: colors.accent, paddingLeft: 12, paddingVertical: 4, marginBottom: 14 },
-  boxText: { color: '#D5DDD9', fontSize: 14, lineHeight: 21 },
+  boxText: { color: colors.nightText, fontSize: 14, lineHeight: 21 },
 });

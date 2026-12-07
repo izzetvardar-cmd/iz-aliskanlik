@@ -3,6 +3,7 @@ import { ActivityIndicator, AppState, Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
+import { useFonts } from 'expo-font';
 import IntroScreen from './src/screens/IntroScreen';
 import NewHabitScreen from './src/screens/NewHabitScreen';
 import HomeScreen from './src/screens/HomeScreen';
@@ -10,9 +11,12 @@ import HabitScreen from './src/screens/HabitScreen';
 import FocusScreen from './src/screens/FocusScreen';
 import NotifHelpScreen from './src/screens/NotifHelpScreen';
 import LicenseScreen from './src/screens/LicenseScreen';
+import PathScreen from './src/screens/PathScreen';
+import MeScreen from './src/screens/MeScreen';
+import type { Tab } from './src/components/TabBar';
 import { current as currentLicense, License } from './src/license';
 import { Habit } from './src/types';
-import { isOnboarded, loadHabits, saveHabits, setOnboarded } from './src/storage';
+import { isCalm, isOnboarded, loadHabits, saveHabits, setCalm, setOnboarded } from './src/storage';
 import { ensurePermission, getStatus, rescheduleAll, setupChannel } from './src/notifications';
 import { periodKey } from './src/period';
 import { colors } from './src/theme';
@@ -23,6 +27,8 @@ type Route =
   | { name: 'new' }
   | { name: 'edit'; id: string }
   | { name: 'home' }
+  | { name: 'path' }
+  | { name: 'me' }
   | { name: 'habit'; id: string }
   | { name: 'focus'; id: string }
   | { name: 'notif' }
@@ -32,6 +38,14 @@ export default function App() {
   const [route, setRoute] = useState<Route>({ name: 'loading' });
   const [habits, setHabits] = useState<Habit[]>([]);
   const [notifOk, setNotifOk] = useState<boolean | undefined>(undefined);
+  const [calm, setCalmState] = useState(false);
+  const [lic, setLic] = useState<License | undefined>(undefined);
+  const [fontsLoaded, fontError] = useFonts({
+    'Fraunces-Medium': require('./assets/fonts/Fraunces-Medium.ttf'),
+    'Fraunces-Italic': require('./assets/fonts/Fraunces-Italic.ttf'),
+    'Fraunces-MediumItalic': require('./assets/fonts/Fraunces-MediumItalic.ttf'),
+  });
+  const fontsReady = fontsLoaded || !!fontError;
   const checkNotif = useCallback(() => {
     getStatus()
       .then((s) => setNotifOk(s.allowed && s.exact))
@@ -41,8 +55,9 @@ export default function App() {
   useEffect(() => {
     (async () => {
       await setupChannel().catch(() => {});
-      const [list, onboarded] = await Promise.all([loadHabits(), isOnboarded()]);
+      const [list, onboarded, c] = await Promise.all([loadHabits(), isOnboarded(), isCalm()]);
       setHabits(list);
+      setCalmState(c);
       // Lisans kilidi (yalnızca telefonda). Kayıtlara dokunmaz.
       if (Platform.OS !== 'web') {
         const L = await currentLicense();
@@ -51,6 +66,7 @@ export default function App() {
           setRoute({ name: 'license', lic: L.lic, msg: L.msg });
           return;
         }
+        setLic(L.lic);
       }
       if (list.length && onboarded) await ensurePermission().catch(() => false);
       rescheduleAll(list).catch(() => {});
@@ -134,19 +150,35 @@ export default function App() {
   const afterUnlock = async () => {
     const [list, onboarded] = await Promise.all([loadHabits(), isOnboarded()]);
     setHabits(list);
+    if (Platform.OS !== 'web') currentLicense().then((L) => L.state === 'ok' && setLic(L.lic));
     if (list.length && onboarded) await ensurePermission().catch(() => false);
     rescheduleAll(list).catch(() => {});
     checkNotif();
     setRoute(!onboarded ? { name: 'intro' } : list.length ? { name: 'home' } : { name: 'new' });
   };
 
+  const nav = (t: Tab) => setRoute({ name: t } as Route);
+  const home = (
+    <HomeScreen
+      habits={habits}
+      calm={calm}
+      initials={initialsOf(lic?.ad)}
+      onOpen={(id) => setRoute({ name: 'habit', id })}
+      onToggle={toggle}
+      onNew={() => setRoute({ name: 'new' })}
+      onNav={nav}
+      notifOk={notifOk}
+      onNotifHelp={() => setRoute({ name: 'notif' })}
+    />
+  );
+
   let screen: React.ReactNode = null;
   if (route.name === 'license') {
     screen = <LicenseScreen key={route.lic?.kod ?? 'yeni'} initial={route.lic} initialMsg={route.msg} onUnlocked={afterUnlock} />;
-  } else if (route.name === 'loading') {
+  } else if (route.name === 'loading' || !fontsReady) {
     screen = (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.night }}>
-        <ActivityIndicator color="#8FD3BF" />
+        <ActivityIndicator color={colors.accent} />
       </View>
     );
   } else if (route.name === 'intro') {
@@ -199,7 +231,7 @@ export default function App() {
   } else if (route.name === 'notif') {
     screen = (
       <NotifHelpScreen
-        onBack={() => setRoute({ name: 'home' })}
+        onBack={() => setRoute({ name: 'me' })}
         onChanged={() => {
           checkNotif();
           rescheduleAll(habits).catch(() => {});
@@ -207,15 +239,24 @@ export default function App() {
       />
     );
   } else if (route.name === 'home') {
+    screen = home;
+  } else if (route.name === 'path') {
+    screen = <PathScreen habits={habits} onOpen={(id) => setRoute({ name: 'habit', id })} onNav={nav} onNew={() => setRoute({ name: 'new' })} />;
+  } else if (route.name === 'me') {
     screen = (
-      <HomeScreen
+      <MeScreen
         habits={habits}
-        onOpen={(id) => setRoute({ name: 'habit', id })}
-        onToggle={toggle}
-        onNew={() => setRoute({ name: 'new' })}
-        onReplayIntro={() => setRoute({ name: 'intro' })}
+        calm={calm}
+        onCalm={(on) => {
+          setCalmState(on);
+          setCalm(on);
+        }}
+        lic={lic}
         notifOk={notifOk}
+        onNav={nav}
+        onNew={() => setRoute({ name: 'new' })}
         onNotifHelp={() => setRoute({ name: 'notif' })}
+        onReplayIntro={() => setRoute({ name: 'intro' })}
       />
     );
   } else {
@@ -223,6 +264,7 @@ export default function App() {
     screen = habit ? (
       <HabitScreen
         habit={habit}
+        calm={calm}
         onBack={() => setRoute({ name: 'home' })}
         onToggle={() => toggle(habit.id)}
         onEdit={() => setRoute({ name: 'edit', id: habit.id })}
@@ -233,15 +275,7 @@ export default function App() {
         }}
       />
     ) : (
-      <HomeScreen
-        habits={habits}
-        onOpen={(id) => setRoute({ name: 'habit', id })}
-        onToggle={toggle}
-        onNew={() => setRoute({ name: 'new' })}
-        onReplayIntro={() => setRoute({ name: 'intro' })}
-        notifOk={notifOk}
-        onNotifHelp={() => setRoute({ name: 'notif' })}
-      />
+      home
     );
   }
 
@@ -251,4 +285,10 @@ export default function App() {
       {screen}
     </SafeAreaProvider>
   );
+}
+
+function initialsOf(name?: string): string {
+  if (!name) return 'İz';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return (parts.slice(0, 2).map((p) => p[0]).join('') || 'İz').toLocaleUpperCase('tr');
 }

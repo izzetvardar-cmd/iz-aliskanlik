@@ -32,3 +32,20 @@ export async function setOnboarded(): Promise<void> {
     await AsyncStorage.setItem(ONBOARDED, '1');
   } catch {}
 }
+
+const CALM = 'iz.calm.v1';
+
+/** Sakin mod: seri sayılarını gizler */
+export async function isCalm(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(CALM)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function setCalm(on: boolean): Promise<void> {
+  try {
+    await AsyncStorage.setItem(CALM, on ? '1' : '0');
+  } catch {}
+}

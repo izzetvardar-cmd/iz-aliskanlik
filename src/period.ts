@@ -79,3 +79,25 @@ export const UNIT_WORD: Record<Frequency, string> = {
   weekly: 'hafta',
   monthly: 'ay',
 };
+
+export const ymdKey = ymd;
+export const SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+
+/** Belirli bir günde tamamlanan günlük alışkanlık sayısı */
+export function doneOnDay(habits: Habit[], d: Date): number {
+  const k = ymd(d);
+  return habits.filter((h) => h.frequency === 'daily' && h.completions.includes(k)).length;
+}
+
+/** Bir ayda eklenen toplam halka (tüm sıklıklar) */
+export function ringsInMonth(habits: Habit[], year: number, month: number): number {
+  const prefix = `${year}-${pad(month + 1)}`;
+  let n = 0;
+  for (const h of habits)
+    for (const c of h.completions) {
+      if (h.frequency === 'weekly') {
+        if (c.slice(1, 8) === prefix) n++;
+      } else if (c.slice(0, 7) === prefix) n++;
+    }
+  return n;
+}

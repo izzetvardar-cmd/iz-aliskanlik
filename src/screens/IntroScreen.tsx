@@ -3,8 +3,8 @@ import { Animated, Easing, Pressable, StyleSheet, Text, useWindowDimensions, Vie
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Speech from 'expo-speech';
 import { INTRO_CLIPS, INTRO_DURATIONS } from '../introAudio';
-import PathVisual from '../components/PathVisual';
-import { colors } from '../theme';
+import RingMark from '../components/RingMark';
+import { colors, serif } from '../theme';
 
 interface Slide {
   kicker: string;
@@ -167,7 +167,7 @@ export default function IntroScreen({ onDone }: { onDone: () => void }) {
     return (
       <View style={[styles.root, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }]}>
         <View style={{ flex: 1, justifyContent: 'center' }}>
-          <PathVisual progress={grow} width={width - 48} height={150} color="#8FD3BF" trackColor="#2E4A43" />
+          <View style={{ alignItems: 'center' }}><RingMark progress={grow} width={Math.min(width - 48, 260)} height={220} rings={16} seed={7} wobble={0.16} strokeWidth={1.6} trackColor={colors.nightLine} highlightLast /></View>
           <Text style={[styles.title, { fontSize: 52, marginTop: 24, marginBottom: 8 }]}>İz</Text>
           <Text style={styles.body}>
             Beynin nasıl değiştiğine ve alışkanlıkların nasıl kalıcı hale geldiğine dair birkaç dakikalık kısa bir anlatım.
@@ -225,10 +225,10 @@ export default function IntroScreen({ onDone }: { onDone: () => void }) {
       <Animated.View pointerEvents="none" style={[styles.content, { opacity: fade }]}>
         <View style={styles.visual}>
           {slide.visual === 'grow' && (
-            <PathVisual progress={grow} width={visualW} height={170} color="#8FD3BF" trackColor="#2E4A43" />
+            <RingMark progress={grow} width={visualW} height={190} rings={16} seed={7} wobble={0.16} strokeWidth={1.6} trackColor={colors.nightLine} highlightLast />
           )}
           {slide.visual === 'full' && (
-            <PathVisual progress={0.3 + grow * 0.7} width={visualW} height={170} color="#F2C14E" trackColor="#2E4A43" />
+            <RingMark progress={0.3 + grow * 0.7} width={visualW} height={190} rings={16} seed={23} wobble={0.16} strokeWidth={1.6} color={colors.accentSoft} trackColor={colors.nightLine} highlightLast />
           )}
           {slide.visual === 'dots' && <Dots t={grow} />}
           {slide.visual === 'split' && <Split t={grow} width={visualW} />}
@@ -266,7 +266,7 @@ function Dots({ t }: { t: number }) {
             width: 10 + t * 8 * ((i % 3) + 1) * 0.4,
             height: 10 + t * 8 * ((i % 3) + 1) * 0.4,
             borderRadius: 20,
-            backgroundColor: '#8FD3BF',
+            backgroundColor: colors.accent,
             opacity: 0.25 + t * 0.6 * (((i * 7) % 5) / 5 + 0.2),
           }}
         />
@@ -284,14 +284,14 @@ function Split({ t, width }: { t: number; width: number }) {
         <Text style={styles.splitLabel}>Kaydır, kaydır, kaydır</Text>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 50, gap: 6 }}>
           {spikes.map((_, i) => (
-            <View key={i} style={{ width: 10, borderRadius: 3, backgroundColor: '#E08A6E', height: 8 + (((i * 37) % 11) / 11) * 42 * (0.4 + t * 0.6) }} />
+            <View key={i} style={{ width: 10, borderRadius: 3, backgroundColor: colors.accent, height: 8 + (((i * 37) % 11) / 11) * 42 * (0.4 + t * 0.6) }} />
           ))}
         </View>
       </View>
       <View>
         <Text style={styles.splitLabel}>Film, kitap, hobi</Text>
-        <View style={{ height: 10, borderRadius: 5, backgroundColor: '#2E4A43', overflow: 'hidden' }}>
-          <View style={{ height: 10, width: `${Math.round(t * 100)}%`, backgroundColor: '#8FD3BF' }} />
+        <View style={{ height: 10, borderRadius: 5, backgroundColor: colors.nightLine, overflow: 'hidden' }}>
+          <View style={{ height: 10, width: `${Math.round(t * 100)}%`, backgroundColor: colors.oliveSoft }} />
         </View>
       </View>
     </View>
@@ -302,18 +302,18 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.night, paddingHorizontal: 24 },
   bars: { flexDirection: 'row', gap: 4, marginRight: 50 },
   barTrack: { flex: 1, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.18)', overflow: 'hidden' },
-  barFill: { height: 3, backgroundColor: '#fff' },
+  barFill: { height: 3, backgroundColor: colors.accent },
   skip: { position: "absolute", right: 20, zIndex: 3 },
   skipText: { color: 'rgba(255,255,255,0.7)', fontSize: 15 },
   tapZones: { ...StyleSheet.absoluteFill, flexDirection: 'row', zIndex: 1 },
   content: { flex: 1, justifyContent: 'center' },
   visual: { height: 190, justifyContent: 'center', marginBottom: 28 },
-  kicker: { color: '#8FD3BF', fontSize: 13, letterSpacing: 2, fontWeight: '600', marginBottom: 10 },
-  title: { color: '#fff', fontSize: 30, fontWeight: '700', lineHeight: 37, marginBottom: 16 },
-  body: { color: 'rgba(255,255,255,0.82)', fontSize: 17, lineHeight: 26 },
+  kicker: { color: colors.accent, fontSize: 13, letterSpacing: 2, fontWeight: '600', marginBottom: 10 },
+  title: { color: colors.bg, fontSize: 32, fontFamily: serif.medium, lineHeight: 38, marginBottom: 16 },
+  body: { color: colors.nightText, fontSize: 17, lineHeight: 26 },
   hint: { color: 'rgba(255,255,255,0.45)', textAlign: 'center', fontSize: 13 },
-  cta: { backgroundColor: '#8FD3BF', paddingVertical: 17, borderRadius: 16, alignItems: 'center', zIndex: 2 },
-  ctaText: { color: colors.night, fontSize: 17, fontWeight: '700' },
+  cta: { backgroundColor: colors.bg, paddingVertical: 17, borderRadius: 28, alignItems: 'center', zIndex: 2 },
+  ctaText: { color: colors.ink, fontSize: 17, fontWeight: '700' },
   ghost: { paddingVertical: 15, alignItems: 'center', marginTop: 8 },
   ghostText: { color: 'rgba(255,255,255,0.75)', fontSize: 16, fontWeight: '600' },
   soundBtn: {

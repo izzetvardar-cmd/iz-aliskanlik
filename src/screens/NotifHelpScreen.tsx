@@ -80,7 +80,7 @@ export default function NotifHelpScreen({ onBack, onChanged }: { onBack: () => v
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Dene</Text>
           <Text style={styles.p}>Ayarları yaptıktan sonra bir deneme bildirimi gönder. Gelirse her şey yolunda demektir.</Text>
-          <Pressable style={[styles.btn, { backgroundColor: colors.accent }]} onPress={test}>
+          <Pressable style={[styles.btn, { backgroundColor: colors.ink }]} onPress={test}>
             <Text style={[styles.btnText, { color: '#fff' }]}>15 saniye sonra deneme bildirimi</Text>
           </Pressable>
           {!!testMsg && <Text style={[styles.p, { marginTop: 10, color: colors.accent }]}>{testMsg}</Text>}
@@ -93,7 +93,7 @@ export default function NotifHelpScreen({ onBack, onChanged }: { onBack: () => v
 function Row({ title, ok, action, onAction }: { title: string; ok?: boolean; action?: string; onAction: () => void }) {
   return (
     <View style={styles.row}>
-      <View style={[styles.dot, { backgroundColor: ok === undefined ? colors.faint : ok ? colors.accent : colors.warm }]} />
+      <View style={[styles.dot, { backgroundColor: ok === undefined ? colors.faint : ok ? colors.olive : colors.warm }]} />
       <View style={{ flex: 1 }}>
         <Text style={styles.rowTitle}>{title}</Text>
         <Text style={font.small}>{ok === undefined ? 'Kontrol ediliyor' : ok ? 'Açık' : 'Kapalı'}</Text>
@@ -117,18 +117,18 @@ function Step({ n, text }: { n: number; text: string }) {
 }
 
 const styles = StyleSheet.create({
-  link: { color: colors.accent, fontSize: 16, fontWeight: '600' },
+  link: { color: colors.ink2, fontSize: 16, fontWeight: '600' },
   lead: { color: colors.muted, marginTop: 10, marginBottom: 18 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.card, borderRadius: 16, padding: 16, marginBottom: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.card, borderRadius: 20, padding: 16, marginBottom: 10 },
   dot: { width: 12, height: 12, borderRadius: 6 },
   rowTitle: { fontSize: 16, fontWeight: '700', color: colors.ink },
-  smallBtn: { backgroundColor: colors.accent, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
+  smallBtn: { backgroundColor: colors.ink, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
   smallBtnText: { color: '#fff', fontWeight: '700' },
-  card: { backgroundColor: colors.card, borderRadius: 18, padding: 16, marginTop: 14 },
-  cardTitle: { fontSize: 17, fontWeight: '700', color: colors.ink },
+  card: { backgroundColor: colors.card, borderRadius: 22, padding: 16, marginTop: 14 },
+  cardTitle: { fontSize: 19, fontFamily: 'Fraunces-Medium', color: colors.ink },
   p: { fontSize: 14, lineHeight: 21, color: colors.muted, marginTop: 6 },
   num: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
   numText: { color: colors.accent, fontWeight: '700', fontSize: 13 },
-  btn: { marginTop: 14, backgroundColor: colors.accentSoft, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
-  btnText: { color: colors.accent, fontWeight: '700', fontSize: 15 },
+  btn: { marginTop: 14, backgroundColor: colors.faint, borderRadius: 24, paddingVertical: 14, alignItems: 'center' },
+  btnText: { color: colors.ink, fontWeight: '700', fontSize: 15 },
 });
