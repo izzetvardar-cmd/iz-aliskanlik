@@ -1,10 +1,11 @@
-import React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PathVisual from '../components/PathVisual';
 import { Habit } from '../types';
 import { colors, font } from '../theme';
 import { planSummary } from '../plan';
+import { checkUpdate, UpdateInfo } from '../update';
 import { isDoneNow, PERIOD_WORD, strength, streak, UNIT_WORD } from '../period';
 
 interface Props {
@@ -30,6 +31,10 @@ export default function HomeScreen({ habits, onOpen, onToggle, onNew, onReplayIn
   const today = new Date();
   const dateStr = today.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
   const quote = QUOTES[today.getDate() % QUOTES.length];
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  useEffect(() => {
+    checkUpdate().then(setUpdate);
+  }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -37,6 +42,14 @@ export default function HomeScreen({ habits, onOpen, onToggle, onNew, onReplayIn
         <Text style={styles.date}>{dateStr}</Text>
         <Text style={styles.logo}>İz</Text>
         <Text style={styles.quote}>{quote}</Text>
+        {update && (
+          <Pressable style={styles.update} onPress={() => Linking.openURL(update.url)}>
+            <Text style={styles.updateTitle}>Yeni sürüm var ({update.version})</Text>
+            <Text style={styles.updateText}>
+              Güncellemek için dokun. İnen iz.apk dosyasını açıp Güncelle de. Alışkanlıkların silinmez.
+            </Text>
+          </Pressable>
+        )}
         {Platform.OS !== 'web' && notifOk === false && habits.length > 0 && (
           <Pressable style={styles.alert} onPress={onNotifHelp}>
             <Text style={styles.alertTitle}>Hatırlatmalar sana ulaşmayabilir</Text>
@@ -105,6 +118,9 @@ export default function HomeScreen({ habits, onOpen, onToggle, onNew, onReplayIn
 }
 
 const styles = StyleSheet.create({
+  update: { backgroundColor: colors.accent, borderRadius: 14, padding: 14, marginTop: 14 },
+  updateTitle: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  updateText: { color: '#E8F3EF', fontSize: 13.5, marginTop: 3, lineHeight: 19 },
   date: { ...font.small, textTransform: 'capitalize' },
   logo: { fontSize: 40, fontWeight: '800', color: colors.ink, letterSpacing: -1, marginTop: 2 },
   quote: { ...font.body, color: colors.muted, fontStyle: 'italic', marginTop: 6, marginBottom: 22 },

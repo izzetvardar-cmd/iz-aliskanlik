@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, font } from '../theme';
 import { ensurePermission, getStatus, NotifStatus, requestExact, sendTest } from '../notifications';
 
-/** Bildirimler gelmiyorsa: izinler, Xiaomi ayarları ve deneme bildirimi */
+/** Bildirimler gelmiyorsa: izinler, Android pil ayarları ve deneme bildirimi */
 export default function NotifHelpScreen({ onBack, onChanged }: { onBack: () => void; onChanged: () => void }) {
   const insets = useSafeAreaInsets();
   const [st, setSt] = useState<NotifStatus | null>(null);
@@ -62,11 +62,11 @@ export default function NotifHelpScreen({ onBack, onChanged }: { onBack: () => v
         />
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Xiaomi, Redmi ve POCO telefonlarda</Text>
+          <Text style={styles.cardTitle}>Android telefonlarda</Text>
           <Text style={styles.p}>
-            Bu telefonlar pil tasarrufu için kapalı uygulamaların hatırlatmalarını engelleyebiliyor. Aşağıdaki düğmeyle İz'in ayarlarını aç ve şunları yap:
+            Birçok Android telefon pil tasarrufu için kapalı uygulamaların hatırlatmalarını engelleyebiliyor. Aşağıdaki düğmeyle İz'in ayarlarını aç ve şunları yap:
           </Text>
-          <Step n={1} text="Otomatik başlatma: Açık" />
+          <Step n={1} text="Otomatik başlatma: Açık (telefonunda bu ayar varsa)" />
           <Step n={2} text="Pil tasarrufu: Kısıtlama yok" />
           <Step n={3} text="Bildirimler: Bildirimlere izin ver, kilit ekranında göster" />
           <Text style={[styles.p, { marginTop: 8 }]}>
