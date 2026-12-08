@@ -3,12 +3,15 @@ import * as Notifications from 'expo-notifications';
 import { Habit } from './types';
 import { periodKey } from './period';
 import { fmtBefore, fmtDuration, planOf, upcomingStarts } from './plan';
+import { MoodLog, MoodSettings } from './mood';
 
 // Kanal önemi sonradan değiştirilemediği için yeni kimlik (öne çıkan bildirim)
 const CHANNEL = 'hatirlatici-v2';
 export const CHECKIN = 'yaptin-mi';
 /** iOS en fazla 64 bekleyen bildirime izin veriyor; biz sakin kalıyoruz. */
-const MAX_PENDING = 60;
+const MAX_PENDING = 50;
+/** Ruh hali soruları kaç gün ileriye kurulsun */
+const MOOD_DAYS = 7;
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -161,5 +164,51 @@ export async function rescheduleAll(habits: Habit[]): Promise<void> {
       // alarmClock: Xiaomi/HyperOS gibi pil tasarrufu sert olan telefonlarda da tam vaktinde gelir
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: it.at, channelId: CHANNEL, delivery: 'alarmClock' },
     });
+  }
+}
+
+/**
+ * Günde iki ruh hali sorusu (sabah "Nasılsın?", akşam "Günün nasıl geçti?").
+ * Önceden cevaplanmış soru için bildirim kurulmaz.
+ */
+export async function rescheduleMood(settings: MoodSettings, log: MoodLog): Promise<void> {
+  if (Platform.OS === 'web') return;
+  const pending = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(
+    pending
+      .filter((n) => typeof (n.content.data as { mood?: unknown } | null)?.mood === 'string')
+      .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
+  );
+  if (!settings.on) return;
+  const perm = await Notifications.getPermissionsAsync();
+  if (!perm.granted) return;
+  const now = new Date();
+  for (let i = 0; i < MOOD_DAYS; i++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    const key = periodKey('daily', day);
+    const ans = log[key] ?? {};
+    const slots = [
+      {
+        slot: 'morning' as const,
+        c: settings.morning,
+        title: 'Günaydın, nasılsın?',
+        body: 'Tek dokunuşla söyle: Harika, İyi, Eh işte ya da Zor.',
+      },
+      {
+        slot: 'evening' as const,
+        c: settings.evening,
+        title: 'Günün nasıl geçiyor?',
+        body: 'Bir dokunuşla söyle, günün özeti seni bekliyor.',
+      },
+    ];
+    for (const s of slots) {
+      if (ans[s.slot]) continue;
+      const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), s.c.h, s.c.m);
+      if (at.getTime() <= now.getTime() + 30_000) continue;
+      await Notifications.scheduleNotificationAsync({
+        content: { title: s.title, body: s.body, data: { mood: s.slot, day: key } },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL, delivery: 'alarmClock' },
+      });
+    }
   }
 }

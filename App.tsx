@@ -13,12 +13,16 @@ import NotifHelpScreen from './src/screens/NotifHelpScreen';
 import LicenseScreen from './src/screens/LicenseScreen';
 import PathScreen from './src/screens/PathScreen';
 import MeScreen from './src/screens/MeScreen';
+import MoodScreen from './src/screens/MoodScreen';
 import type { Tab } from './src/components/TabBar';
 import { current as currentLicense, License } from './src/license';
 import { Habit } from './src/types';
 import { isCalm, isOnboarded, loadHabits, saveHabits, setCalm, setOnboarded } from './src/storage';
-import { ensurePermission, getStatus, rescheduleAll, setupChannel } from './src/notifications';
-import { periodKey } from './src/period';
+import { ensurePermission, getStatus, rescheduleAll, rescheduleMood, setupChannel } from './src/notifications';
+import { periodKey, ymdKey } from './src/period';
+import {
+  DEFAULT_SETTINGS, loadMoodLog, loadMoodSettings, Mood, MoodLog, MoodSettings, saveMoodLog, saveMoodSettings, Slot,
+} from './src/mood';
 import { colors } from './src/theme';
 
 type Route =
@@ -32,6 +36,7 @@ type Route =
   | { name: 'habit'; id: string }
   | { name: 'focus'; id: string }
   | { name: 'notif' }
+  | { name: 'mood'; slot: Slot; day: string }
   | { name: 'license'; lic?: License; msg?: string };
 
 export default function App() {
@@ -40,6 +45,9 @@ export default function App() {
   const [notifOk, setNotifOk] = useState<boolean | undefined>(undefined);
   const [calm, setCalmState] = useState(false);
   const [lic, setLic] = useState<License | undefined>(undefined);
+  const [moodLog, setMoodLog] = useState<MoodLog>({});
+  const [moodSet, setMoodSet] = useState<MoodSettings>(DEFAULT_SETTINGS);
+  const moodRef = useRef<{ log: MoodLog; set: MoodSettings }>({ log: {}, set: DEFAULT_SETTINGS });
   const [fontsLoaded, fontError] = useFonts({
     'Fraunces-Medium': require('./assets/fonts/Fraunces-Medium.ttf'),
     'Fraunces-Italic': require('./assets/fonts/Fraunces-Italic.ttf'),
@@ -55,9 +63,12 @@ export default function App() {
   useEffect(() => {
     (async () => {
       await setupChannel().catch(() => {});
-      const [list, onboarded, c] = await Promise.all([loadHabits(), isOnboarded(), isCalm()]);
+      const [list, onboarded, c, ml, ms] = await Promise.all([loadHabits(), isOnboarded(), isCalm(), loadMoodLog(), loadMoodSettings()]);
       setHabits(list);
       setCalmState(c);
+      setMoodLog(ml);
+      setMoodSet(ms);
+      moodRef.current = { log: ml, set: ms };
       // Lisans kilidi (yalnızca telefonda). Kayıtlara dokunmaz.
       if (Platform.OS !== 'web') {
         const L = await currentLicense();
@@ -68,8 +79,9 @@ export default function App() {
         }
         setLic(L.lic);
       }
-      if (list.length && onboarded) await ensurePermission().catch(() => false);
+      if ((list.length || ms.on) && onboarded) await ensurePermission().catch(() => false);
       rescheduleAll(list).catch(() => {});
+      rescheduleMood(ms, ml).catch(() => {});
       checkNotif();
       setRoute(!onboarded ? { name: 'intro' } : list.length ? { name: 'home' } : { name: 'new' });
     })();
@@ -85,7 +97,12 @@ export default function App() {
     const key = req.identifier + lastResponse.actionIdentifier;
     if (handled.current === key) return;
     handled.current = key;
-    const data = (req.content.data ?? {}) as { habitId?: string; period?: string };
+    const data = (req.content.data ?? {}) as { habitId?: string; period?: string; mood?: Slot; day?: string };
+    if (data.mood === 'morning' || data.mood === 'evening') {
+      Notifications.dismissNotificationAsync(req.identifier).catch(() => {});
+      setRoute({ name: 'mood', slot: data.mood, day: data.day ?? ymdKey(new Date()) });
+      return;
+    }
     if (typeof data.habitId !== 'string') return;
     const action = lastResponse.actionIdentifier;
     Notifications.dismissNotificationAsync(req.identifier).catch(() => {});
@@ -107,6 +124,7 @@ export default function App() {
             if (L.state !== 'ok') setRoute((r) => (r.name === 'license' ? r : { name: 'license', lic: L.lic, msg: L.msg }));
           });
         loadHabits().then((l) => rescheduleAll(l).catch(() => {}));
+        rescheduleMood(moodRef.current.set, moodRef.current.log).catch(() => {});
         checkNotif();
       }
     });
@@ -146,13 +164,31 @@ export default function App() {
     );
   };
 
+  // Ruh hali: cevap, not ve ayarlar
+  const updateMood = (day: string, patch: Partial<MoodLog[string]>) => {
+    const log = { ...moodRef.current.log, [day]: { ...moodRef.current.log[day], ...patch } };
+    moodRef.current = { ...moodRef.current, log };
+    setMoodLog(log);
+    saveMoodLog(log);
+    rescheduleMood(moodRef.current.set, log).catch(() => {});
+  };
+  const changeMoodSettings = async (next: MoodSettings) => {
+    moodRef.current = { ...moodRef.current, set: next };
+    setMoodSet(next);
+    saveMoodSettings(next);
+    if (next.on) await ensurePermission().catch(() => false);
+    rescheduleMood(next, moodRef.current.log).catch(() => {});
+  };
+  const openMood = (slot: Slot) => setRoute({ name: 'mood', slot, day: ymdKey(new Date()) });
+
   // Lisans açıldıktan sonra normal açılış akışı
   const afterUnlock = async () => {
     const [list, onboarded] = await Promise.all([loadHabits(), isOnboarded()]);
     setHabits(list);
     if (Platform.OS !== 'web') currentLicense().then((L) => L.state === 'ok' && setLic(L.lic));
-    if (list.length && onboarded) await ensurePermission().catch(() => false);
+    if ((list.length || moodRef.current.set.on) && onboarded) await ensurePermission().catch(() => false);
     rescheduleAll(list).catch(() => {});
+    rescheduleMood(moodRef.current.set, moodRef.current.log).catch(() => {});
     checkNotif();
     setRoute(!onboarded ? { name: 'intro' } : list.length ? { name: 'home' } : { name: 'new' });
   };
@@ -169,6 +205,9 @@ export default function App() {
       onNav={nav}
       notifOk={notifOk}
       onNotifHelp={() => setRoute({ name: 'notif' })}
+      moodSettings={moodSet}
+      moodToday={moodLog[ymdKey(new Date())]}
+      onMood={openMood}
     />
   );
 
@@ -238,10 +277,26 @@ export default function App() {
         }}
       />
     );
+  } else if (route.name === 'mood') {
+    const day = route.day;
+    const isToday = day === ymdKey(new Date());
+    screen = (
+      <MoodScreen
+        slot={route.slot}
+        day={moodLog[day] ?? {}}
+        habits={habits}
+        date={dateOf(day)}
+        canToggle={isToday}
+        onAnswer={(m: Mood) => updateMood(day, { [route.slot]: m })}
+        onNote={(note) => updateMood(day, { note: note || undefined })}
+        onToggle={toggle}
+        onClose={() => setRoute({ name: 'home' })}
+      />
+    );
   } else if (route.name === 'home') {
     screen = home;
   } else if (route.name === 'path') {
-    screen = <PathScreen habits={habits} onOpen={(id) => setRoute({ name: 'habit', id })} onNav={nav} onNew={() => setRoute({ name: 'new' })} />;
+    screen = <PathScreen habits={habits} moodLog={moodLog} onOpen={(id) => setRoute({ name: 'habit', id })} onNav={nav} onNew={() => setRoute({ name: 'new' })} />;
   } else if (route.name === 'me') {
     screen = (
       <MeScreen
@@ -252,6 +307,8 @@ export default function App() {
           setCalm(on);
         }}
         lic={lic}
+        moodSettings={moodSet}
+        onMoodSettings={changeMoodSettings}
         notifOk={notifOk}
         onNav={nav}
         onNew={() => setRoute({ name: 'new' })}
@@ -291,4 +348,9 @@ function initialsOf(name?: string): string {
   if (!name) return 'İz';
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return (parts.slice(0, 2).map((p) => p[0]).join('') || 'İz').toLocaleUpperCase('tr');
+}
+
+function dateOf(key: string): Date {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d, 12);
 }

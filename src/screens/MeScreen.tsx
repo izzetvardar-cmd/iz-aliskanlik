@@ -11,12 +11,15 @@ import { TARGET } from '../period';
 import { BUILD } from '../buildInfo';
 import { checkUpdate, UpdateInfo } from '../update';
 import type { License } from '../license';
+import { Clock, fmtClock, MoodSettings, shiftClock } from '../mood';
 
 interface Props {
   habits: Habit[];
   calm: boolean;
   onCalm: (on: boolean) => void;
   lic?: License;
+  moodSettings: MoodSettings;
+  onMoodSettings: (s: MoodSettings) => void;
   notifOk?: boolean;
   onNav: (t: Tab) => void;
   onNew: () => void;
@@ -24,7 +27,7 @@ interface Props {
   onReplayIntro: () => void;
 }
 
-type IconName = 'bell' | 'calm' | 'play' | 'shield' | 'down';
+type IconName = 'bell' | 'calm' | 'play' | 'shield' | 'down' | 'heart';
 
 function Icon({ name, color }: { name: IconName; color: string }) {
   return (
@@ -48,6 +51,7 @@ function Icon({ name, color }: { name: IconName; color: string }) {
           <Path d="M9 12l2 2 4-4" />
         </>
       )}
+      {name === 'heart' && <Path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z" />}
       {name === 'down' && <Path d="M12 3v12M7 10l5 5 5-5M5 21h14" />}
     </Svg>
   );
@@ -70,10 +74,32 @@ function Item({
   );
 }
 
+const toMin = (c: Clock) => c.h * 60 + c.m;
+
+/** Yarım saatlik adımlarla saat seçimi */
+function TimeRow({ label, value, min, max, onChange }: { label: string; value: Clock; min: Clock; max: Clock; onChange: (c: Clock) => void }) {
+  const step = (d: number) => {
+    const n = shiftClock(value, d);
+    if (toMin(n) >= toMin(min) && toMin(n) <= toMin(max)) onChange(n);
+  };
+  return (
+    <View style={styles.item}>
+      <Text style={[styles.itemTitle, { flex: 1, marginLeft: 4 }]}>{label}</Text>
+      <Pressable style={styles.stepBtn} onPress={() => step(-30)} hitSlop={6} accessibilityLabel="Yarım saat erken">
+        <Text style={styles.stepText}>−</Text>
+      </Pressable>
+      <Text style={styles.clock}>{fmtClock(value)}</Text>
+      <Pressable style={styles.stepBtn} onPress={() => step(30)} hitSlop={6} accessibilityLabel="Yarım saat geç">
+        <Text style={styles.stepText}>+</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 const fmtDate = (d: Date) => d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /** Ben: hatırlatmalar, görünüm ve hesap */
-export default function MeScreen({ habits, calm, onCalm, lic, notifOk, onNav, onNew, onNotifHelp, onReplayIntro }: Props) {
+export default function MeScreen({ habits, calm, onCalm, lic, moodSettings, onMoodSettings, notifOk, onNav, onNew, onNotifHelp, onReplayIntro }: Props) {
   const insets = useSafeAreaInsets();
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   useEffect(() => {
@@ -110,6 +136,44 @@ export default function MeScreen({ habits, calm, onCalm, lic, notifOk, onNav, on
             />
           ) : (
             <Item icon="bell" tint={colors.accentSoft} color={colors.accent} title="Bildirimler" sub="Yalnızca telefona kurulan uygulamada" />
+          )}
+        </View>
+
+        <Eyebrow style={styles.sec}>Ruh hali soruları</Eyebrow>
+        <View style={styles.group}>
+          <Item
+            icon="heart"
+            tint={colors.accentTint}
+            color={colors.accent}
+            title="Günde iki kez “Nasılsın?”"
+            sub="Akşam cevabından sonra günün özeti açılır"
+            right={
+              <Switch
+                value={moodSettings.on}
+                onValueChange={(on) => onMoodSettings({ ...moodSettings, on })}
+                trackColor={{ false: colors.faint, true: colors.accent }}
+                thumbColor="#fff"
+                {...(Platform.OS === 'web' ? ({ activeThumbColor: '#fff' } as object) : {})}
+              />
+            }
+          />
+          {moodSettings.on && (
+            <>
+              <TimeRow
+                label="Sabah sorusu"
+                value={moodSettings.morning}
+                min={{ h: 5, m: 0 }}
+                max={shiftClock(moodSettings.evening, -60)}
+                onChange={(morning) => onMoodSettings({ ...moodSettings, morning })}
+              />
+              <TimeRow
+                label="Akşam sorusu"
+                value={moodSettings.evening}
+                min={shiftClock(moodSettings.morning, 60)}
+                max={{ h: 23, m: 30 }}
+                onChange={(evening) => onMoodSettings({ ...moodSettings, evening })}
+              />
+            </>
           )}
         </View>
 
@@ -170,5 +234,8 @@ const styles = StyleSheet.create({
   ic: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   itemTitle: { fontSize: 15, fontWeight: '500', color: colors.ink },
   itemSub: { fontSize: 12, color: colors.muted, marginTop: 1 },
+  stepBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.faint, alignItems: 'center', justifyContent: 'center' },
+  stepText: { fontSize: 18, color: colors.ink2, fontWeight: '600', marginTop: -1 },
+  clock: { fontFamily: serif.medium, fontSize: 18, color: colors.ink, minWidth: 54, textAlign: 'center', fontVariant: ['tabular-nums'] },
   chev: { fontSize: 20, color: colors.muted },
 });

@@ -9,6 +9,7 @@ import { Habit } from '../types';
 import { colors, font, serif } from '../theme';
 import { planSummary } from '../plan';
 import { checkUpdate, UpdateInfo } from '../update';
+import { currentSlot, MoodDay, MoodSettings, moodInfo, Slot } from '../mood';
 import { doneOnDay, isDoneNow, PERIOD_WORD, SHORT_DAYS, strength, streak, UNIT_WORD } from '../period';
 
 interface Props {
@@ -21,6 +22,9 @@ interface Props {
   onNav: (t: Tab) => void;
   notifOk?: boolean;
   onNotifHelp: () => void;
+  moodSettings: MoodSettings;
+  moodToday?: MoodDay;
+  onMood: (slot: Slot) => void;
 }
 
 function greeting(d: Date): string {
@@ -31,7 +35,7 @@ function greeting(d: Date): string {
   return 'İyi akşamlar';
 }
 
-export default function HomeScreen({ habits, calm, initials, onOpen, onToggle, onNew, onNav, notifOk, onNotifHelp }: Props) {
+export default function HomeScreen({ habits, calm, initials, onOpen, onToggle, onNew, onNav, notifOk, onNotifHelp, moodSettings, moodToday, onMood }: Props) {
   const insets = useSafeAreaInsets();
   const today = new Date();
   const dateStr = today.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
@@ -106,6 +110,8 @@ export default function HomeScreen({ habits, calm, initials, onOpen, onToggle, o
           </View>
         )}
 
+        {moodSettings.on && <MoodCard settings={moodSettings} day={moodToday} onMood={onMood} />}
+
         {!!focusWhy && (
           <View style={styles.why}>
             <View style={styles.whyMark} pointerEvents="none">
@@ -162,7 +168,43 @@ export default function HomeScreen({ habits, calm, initials, onOpen, onToggle, o
   );
 }
 
+/** Sorulmamış ruh hali sorusu için davet, cevaplandıysa küçük bir iz */
+function MoodCard({ settings, day, onMood }: { settings: MoodSettings; day?: MoodDay; onMood: (s: Slot) => void }) {
+  const slot = currentSlot(settings);
+  if (!slot) return null;
+  const ans = day?.[slot];
+  if (!ans) {
+    return (
+      <Pressable style={styles.mood} onPress={() => onMood(slot)}>
+        <RingMark progress={0.5} width={40} rings={7} seed={41} color={colors.olive} strokeWidth={1.3} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.moodTitle}>{slot === 'morning' ? 'Bugün nasılsın?' : 'Günün nasıl geçti?'}</Text>
+          <Text style={styles.moodSub}>{slot === 'morning' ? 'Tek dokunuşla söyle' : 'Söyle, günün özetini birlikte görelim'}</Text>
+        </View>
+        <Text style={styles.moodChev}>›</Text>
+      </Pressable>
+    );
+  }
+  const m = moodInfo(ans);
+  return (
+    <Pressable style={[styles.mood, { backgroundColor: m.soft }]} onPress={() => onMood(slot)}>
+      <RingMark progress={ans / 4} width={40} rings={7} seed={ans * 7} color={m.color} strokeWidth={1.3} />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.moodTitle}>
+          {slot === 'morning' ? 'Bu sabah' : 'Bu akşam'} <Text style={{ color: m.color }}>{m.label.toLocaleLowerCase('tr')}</Text>
+        </Text>
+        <Text style={styles.moodSub}>{slot === 'evening' ? (day?.note ? 'Notun kayıtlı · özete dön' : 'Özete dön, istersen not ekle') : 'Değiştirmek için dokun'}</Text>
+      </View>
+      <Text style={styles.moodChev}>›</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  mood: { backgroundColor: colors.card, borderRadius: 22, padding: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center', gap: 13 },
+  moodTitle: { fontSize: 15.5, fontWeight: '600', color: colors.ink },
+  moodSub: { fontSize: 12.5, color: colors.ink2, marginTop: 2 },
+  moodChev: { fontSize: 20, color: colors.muted },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.faint, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontSize: 13, fontWeight: '700', color: colors.ink2 },

@@ -6,7 +6,8 @@ import Eyebrow from '../components/Eyebrow';
 import TabBar, { Tab, TAB_SPACE } from '../components/TabBar';
 import { Habit } from '../types';
 import { colors, font, serif } from '../theme';
-import { doneOnDay, ringsInMonth, startOfWeek, strength, TARGET } from '../period';
+import { doneOnDay, ringsInMonth, startOfWeek, strength, TARGET, ymdKey } from '../period';
+import { bestInsight, Mood, MoodLog, MOODS, moodInfo } from '../mood';
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const HEAD = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
@@ -14,13 +15,14 @@ const LONG = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartes
 
 interface Props {
   habits: Habit[];
+  moodLog: MoodLog;
   onOpen: (id: string) => void;
   onNav: (t: Tab) => void;
   onNew: () => void;
 }
 
 /** Yolum: aylık takvim, haftalık özet ve her izin gücü */
-export default function PathScreen({ habits, onOpen, onNav, onNew }: Props) {
+export default function PathScreen({ habits, moodLog, onOpen, onNav, onNew }: Props) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const now = new Date();
@@ -129,6 +131,8 @@ export default function PathScreen({ habits, onOpen, onNav, onNew }: Props) {
           </Text>
         </View>
 
+        <MoodSection habits={habits} log={moodLog} now={now} />
+
         {habits.length > 0 && <Eyebrow style={{ marginTop: 20, marginBottom: 10 }}>İzlerin</Eyebrow>}
         {habits.map((h) => (
           <Pressable key={h.id} style={styles.row} onPress={() => onOpen(h.id)}>
@@ -150,7 +154,117 @@ export default function PathScreen({ habits, onOpen, onNav, onNew }: Props) {
   );
 }
 
+const SHORT = ['Pz', 'Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct'];
+
+function Dot({ v }: { v?: Mood }) {
+  return <View style={[styles.mDot, v ? { backgroundColor: moodInfo(v).color } : { borderWidth: 1.5, borderColor: colors.faint }]} />;
+}
+
+/** Ruh halin: son 7 gün şeridi, ay dağılımı, alışkanlık bağı ve notlar */
+function MoodSection({ habits, log, now }: { habits: Habit[]; log: MoodLog; now: Date }) {
+  const last7 = Array.from({ length: 7 }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + i));
+  const counts: Record<Mood, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  let total = 0;
+  const notes: { d: Date; text: string; v?: Mood }[] = [];
+  for (let i = 0; i < 30; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const e = log[ymdKey(d)];
+    if (!e) continue;
+    for (const v of [e.morning, e.evening]) if (v) (counts[v]++, total++);
+    if (e.note && notes.length < 3) notes.push({ d, text: e.note, v: e.evening ?? e.morning });
+  }
+  const ins = bestInsight(habits, log);
+  const maxC = Math.max(1, ...Object.values(counts));
+
+  return (
+    <>
+      <Eyebrow style={{ marginTop: 20, marginBottom: 10 }}>Ruh halin</Eyebrow>
+      <View style={styles.card2}>
+        <View style={styles.strip}>
+          {last7.map((d, i) => {
+            const e = log[ymdKey(d)];
+            const today = i === 6;
+            return (
+              <View key={i} style={[styles.sDay, today && { backgroundColor: colors.bg }]}>
+                <Text style={[styles.sName, today && { color: colors.ink }]}>{SHORT[d.getDay()]}</Text>
+                <Dot v={e?.morning} />
+                <Dot v={e?.evening} />
+              </View>
+            );
+          })}
+        </View>
+        <Text style={styles.legend}>Üstte sabah, altta akşam</Text>
+        {total > 0 && (
+          <View style={{ marginTop: 14, gap: 8 }}>
+            {MOODS.map((m) => (
+              <View key={m.v} style={styles.dist}>
+                <Text style={styles.distLabel}>{m.label}</Text>
+                <View style={styles.distTrack}>
+                  <View style={{ width: `${(counts[m.v] / maxC) * 100}%`, height: 8, borderRadius: 4, backgroundColor: m.color }} />
+                </View>
+                <Text style={styles.distVal}>{counts[m.v]}</Text>
+              </View>
+            ))}
+            <Text style={styles.legend}>Son 30 günde {total} cevap</Text>
+          </View>
+        )}
+      </View>
+
+      <View style={[styles.dark, { marginTop: 12 }]}>
+        <Eyebrow style={{ color: colors.nightMuted }}>İyi hissettiğin günlerde</Eyebrow>
+        <Text style={[styles.darkText, { fontSize: 15, lineHeight: 22 }]}>
+          {ins ? (
+            <>
+              <Text style={{ color: colors.accentSoft, fontWeight: '700' }}>{ins.habit.name}</Text> yaptığın günler daha iyi geçiyor gibi.
+              Böyle günlerde ortalaman {moodWord(ins.withIt)}, yapmadığın günlerde {moodWord(ins.without)}.
+            </>
+          ) : total > 0 ? (
+            'Birkaç gün daha cevap verdikçe hangi alışkanlığın sana iyi geldiğini burada göreceksin.'
+          ) : (
+            'Sabah ve akşam "Nasılsın?" sorusuna cevap verdikçe ruh halinle alışkanlıkların arasındaki bağ burada belirecek.'
+          )}
+        </Text>
+      </View>
+
+      {notes.length > 0 && (
+        <>
+          <Eyebrow style={{ marginTop: 20, marginBottom: 10 }}>Notların</Eyebrow>
+          {notes.map((n, i) => (
+            <View key={i} style={styles.note}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                {n.v && <Dot v={n.v} />}
+                <Text style={styles.noteDate}>{n.d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })}</Text>
+              </View>
+              <Text style={styles.noteText}>{n.text}</Text>
+            </View>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+function moodWord(x: number): string {
+  if (x >= 3.5) return '“harika”';
+  if (x >= 2.5) return '“iyi”';
+  if (x >= 1.5) return '“eh işte”';
+  return '“zor”';
+}
+
 const styles = StyleSheet.create({
+  card2: { backgroundColor: colors.card, borderRadius: 26, padding: 16 },
+  strip: { flexDirection: 'row', justifyContent: 'space-between' },
+  sDay: { alignItems: 'center', gap: 7, paddingVertical: 8, width: 40, borderRadius: 20 },
+  sName: { fontSize: 11, color: colors.muted, fontWeight: '600' },
+  mDot: { width: 16, height: 16, borderRadius: 8 },
+  legend: { fontSize: 11.5, color: colors.muted, textAlign: 'center', marginTop: 8 },
+  dist: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  distLabel: { width: 58, fontSize: 12.5, color: colors.ink2, fontWeight: '500' },
+  distTrack: { flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.faint, overflow: 'hidden' },
+  distVal: { width: 22, textAlign: 'right', fontSize: 12.5, color: colors.ink2 },
+  note: { backgroundColor: colors.card, borderRadius: 20, padding: 14, marginBottom: 8 },
+  noteDate: { fontSize: 12, color: colors.muted, fontWeight: '600' },
+  noteText: { fontFamily: serif.italic, fontSize: 16, lineHeight: 22, color: colors.ink },
   em: { fontFamily: serif.italic, color: colors.accent },
   card: { backgroundColor: colors.card, borderRadius: 26, padding: 18, marginTop: 18 },
   calHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
