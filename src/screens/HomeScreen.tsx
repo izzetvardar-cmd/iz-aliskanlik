@@ -9,6 +9,7 @@ import { Habit } from '../types';
 import { colors, font, serif } from '../theme';
 import { planSummary } from '../plan';
 import { checkUpdate, UpdateInfo } from '../update';
+import { fmtDay, fmtTime, Meeting, MeetSession, nextMeeting, phase, placeInfo, placeLabel } from '../meet';
 import { currentSlot, MoodDay, MoodSettings, moodInfo, Slot } from '../mood';
 import { doneOnDay, isDoneNow, PERIOD_WORD, SHORT_DAYS, strength, streak, UNIT_WORD } from '../period';
 
@@ -25,6 +26,10 @@ interface Props {
   moodSettings: MoodSettings;
   moodToday?: MoodDay;
   onMood: (slot: Slot) => void;
+  meeting: Meeting | null;
+  meetLog: MeetSession[];
+  onMeet: () => void;
+  onMoment: () => void;
 }
 
 function greeting(d: Date): string {
@@ -35,7 +40,7 @@ function greeting(d: Date): string {
   return 'İyi akşamlar';
 }
 
-export default function HomeScreen({ habits, calm, initials, onOpen, onToggle, onNew, onNav, notifOk, onNotifHelp, moodSettings, moodToday, onMood }: Props) {
+export default function HomeScreen({ habits, calm, initials, onOpen, onToggle, onNew, onNav, notifOk, onNotifHelp, moodSettings, moodToday, onMood, meeting, meetLog, onMeet, onMoment }: Props) {
   const insets = useSafeAreaInsets();
   const today = new Date();
   const dateStr = today.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
@@ -111,6 +116,8 @@ export default function HomeScreen({ habits, calm, initials, onOpen, onToggle, o
         )}
 
         {moodSettings.on && <MoodCard settings={moodSettings} day={moodToday} onMood={onMood} />}
+
+        <MeetCard meeting={meeting} log={meetLog} onMeet={onMeet} onMoment={onMoment} />
 
         {!!focusWhy && (
           <View style={styles.why}>
@@ -200,7 +207,57 @@ function MoodCard({ settings, day, onMood }: { settings: MoodSettings; day?: Moo
   );
 }
 
+/** Kendinle randevu: sıradaki buluşma, vakti geldiyse davet, yoksa nazik bir öneri */
+function MeetCard({ meeting, log, onMeet, onMoment }: { meeting: Meeting | null; log: MeetSession[]; onMeet: () => void; onMoment: () => void }) {
+  const next = nextMeeting(meeting, log);
+  if (!meeting || !next) {
+    return (
+      <Pressable style={styles.mood} onPress={onMeet}>
+        <View style={styles.meetIc}>
+          <Text style={{ fontSize: 19 }}>🌊</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.moodTitle}>Kendinle bir randevu?</Text>
+          <Text style={styles.moodSub}>Arkadaşına ayırdığın bir saati kendine de ayır</Text>
+        </View>
+        <Text style={styles.moodChev}>›</Text>
+      </Pressable>
+    );
+  }
+  const ph = phase(next, meeting.durationMin);
+  const p = placeInfo(meeting.place);
+  if (ph !== 'later') {
+    return (
+      <Pressable style={[styles.mood, { backgroundColor: colors.olive }]} onPress={onMoment}>
+        <View style={[styles.meetIc, { backgroundColor: 'rgba(255,255,255,0.18)' }]}>
+          <Text style={{ fontSize: 19 }}>{p.emoji}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.moodTitle, { color: '#fff' }]}>{ph === 'now' ? 'Kendinle randevun şimdi' : `Birazdan kendinle buluşuyorsun · ${fmtTime(next)}`}</Text>
+          <Text style={[styles.moodSub, { color: '#EEF1E4' }]}>{placeLabel(meeting)} seni bekliyor. Vardıysan dokun.</Text>
+        </View>
+        <Text style={[styles.moodChev, { color: '#fff' }]}>›</Text>
+      </Pressable>
+    );
+  }
+  return (
+    <Pressable style={styles.mood} onPress={onMeet}>
+      <View style={styles.meetIc}>
+        <Text style={{ fontSize: 19 }}>{p.emoji}</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.moodTitle}>Kendinle randevun</Text>
+        <Text style={styles.moodSub}>
+          {fmtDay(next)} {fmtTime(next)} · {placeLabel(meeting)}
+        </Text>
+      </View>
+      <Text style={styles.moodChev}>›</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  meetIc: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.oliveSoft, alignItems: 'center', justifyContent: 'center' },
   mood: { backgroundColor: colors.card, borderRadius: 22, padding: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center', gap: 13 },
   moodTitle: { fontSize: 15.5, fontWeight: '600', color: colors.ink },
   moodSub: { fontSize: 12.5, color: colors.ink2, marginTop: 2 },

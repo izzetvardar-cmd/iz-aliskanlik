@@ -1,9 +1,10 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { Habit } from './types';
-import { periodKey } from './period';
+import { periodKey, ymdKey } from './period';
 import { fmtBefore, fmtDuration, planOf, upcomingStarts } from './plan';
 import { MoodLog, MoodSettings } from './mood';
+import { fmtDur, fmtTime, Meeting, MeetSession, placeInfo, placeLabel, upcoming } from './meet';
 
 // Kanal önemi sonradan değiştirilemediği için yeni kimlik (öne çıkan bildirim)
 const CHANNEL = 'hatirlatici-v2';
@@ -211,4 +212,63 @@ export async function rescheduleMood(settings: MoodSettings, log: MoodLog): Prom
       });
     }
   }
+}
+
+/**
+ * Kendinle randevu: bir gün önce akşam 20:00'de ve tam vaktinde sıcak bir hatırlatma.
+ * Yaşanmış buluşmalar için bildirim kurulmaz.
+ */
+export async function rescheduleMeet(m: Meeting | null, log: MeetSession[]): Promise<void> {
+  if (Platform.OS === 'web') return;
+  const pending = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(
+    pending
+      .filter((n) => typeof (n.content.data as { meet?: unknown } | null)?.meet === 'string')
+      .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
+  );
+  if (!m) return;
+  const perm = await Notifications.getPermissionsAsync();
+  if (!perm.granted) return;
+  const now = new Date();
+  const where = placeInfo(m.place);
+  const name = m.placeName?.trim();
+  for (const at of upcoming(m, log, now, 4)) {
+    const data = { meet: m.id, day: ymdKey(at) };
+    const eve = new Date(at.getFullYear(), at.getMonth(), at.getDate() - 1, 20, 0);
+    const items = [
+      {
+        at: eve,
+        title: `Yarın ${fmtTime(at)}'de kendinle buluşman var ${where.emoji}`,
+        body: `${name ? name + ', ' : ''}${fmtDur(m.durationMin)}. Kimseye söz vermedin, sadece kendine. Unutma.`,
+      },
+      {
+        at,
+        title: `Kendinle randevun şimdi ${where.emoji}`,
+        body: `${name ?? placeLabel(m)} seni bekliyor. Vardıysan dokun, telefonu birlikte bırakalım.`,
+      },
+    ];
+    for (const it of items) {
+      if (it.at.getTime() <= now.getTime() + 30_000) continue;
+      await Notifications.scheduleNotificationAsync({
+        content: { title: it.title, body: it.body, data },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: it.at, channelId: CHANNEL, delivery: 'alarmClock' },
+      });
+    }
+  }
+}
+
+/** Sessiz an bitince telefon hafifçe titreşsin. Kimliğini döndürür (erken biterse iptal için). */
+export async function scheduleMomentEnd(endAt: number): Promise<string | undefined> {
+  if (Platform.OS === 'web') return undefined;
+  const perm = await Notifications.getPermissionsAsync();
+  if (!perm.granted) return undefined;
+  return Notifications.scheduleNotificationAsync({
+    content: { title: 'Randevun tamamlandı 🌿', body: 'Acele yok. Hazır olduğunda sana tek bir sorum var.', data: { momentEnd: '1' } },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: endAt, channelId: CHANNEL, delivery: 'alarmClock' },
+  });
+}
+
+export async function cancelNotif(id?: string) {
+  if (!id || Platform.OS === 'web') return;
+  await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
 }

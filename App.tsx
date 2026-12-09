@@ -14,11 +14,18 @@ import LicenseScreen from './src/screens/LicenseScreen';
 import PathScreen from './src/screens/PathScreen';
 import MeScreen from './src/screens/MeScreen';
 import MoodScreen from './src/screens/MoodScreen';
+import MeetScreen from './src/screens/MeetScreen';
+import MomentScreen from './src/screens/MomentScreen';
 import type { Tab } from './src/components/TabBar';
 import { current as currentLicense, License } from './src/license';
 import { Habit } from './src/types';
 import { isCalm, isOnboarded, loadHabits, saveHabits, setCalm, setOnboarded } from './src/storage';
-import { ensurePermission, getStatus, rescheduleAll, rescheduleMood, setupChannel } from './src/notifications';
+import {
+  cancelNotif, ensurePermission, getStatus, rescheduleAll, rescheduleMeet, rescheduleMood, scheduleMomentEnd, setupChannel,
+} from './src/notifications';
+import {
+  ActiveMoment, loadActive, loadMeeting, loadMeetLog, Meeting, MeetSession, nextMeeting, phase, questionFor, saveActive, saveMeeting, saveMeetLog,
+} from './src/meet';
 import { periodKey, ymdKey } from './src/period';
 import {
   DEFAULT_SETTINGS, loadMoodLog, loadMoodSettings, Mood, MoodLog, MoodSettings, saveMoodLog, saveMoodSettings, Slot,
@@ -37,6 +44,8 @@ type Route =
   | { name: 'focus'; id: string }
   | { name: 'notif' }
   | { name: 'mood'; slot: Slot; day: string }
+  | { name: 'meet' }
+  | { name: 'moment'; m: ActiveMoment }
   | { name: 'license'; lic?: License; msg?: string };
 
 export default function App() {
@@ -48,6 +57,9 @@ export default function App() {
   const [moodLog, setMoodLog] = useState<MoodLog>({});
   const [moodSet, setMoodSet] = useState<MoodSettings>(DEFAULT_SETTINGS);
   const moodRef = useRef<{ log: MoodLog; set: MoodSettings }>({ log: {}, set: DEFAULT_SETTINGS });
+  const [meeting, setMeeting] = useState<Meeting | null>(null);
+  const [meetLog, setMeetLog] = useState<MeetSession[]>([]);
+  const meetRef = useRef<{ m: Meeting | null; log: MeetSession[] }>({ m: null, log: [] });
   const [fontsLoaded, fontError] = useFonts({
     'Fraunces-Medium': require('./assets/fonts/Fraunces-Medium.ttf'),
     'Fraunces-Italic': require('./assets/fonts/Fraunces-Italic.ttf'),
@@ -63,7 +75,12 @@ export default function App() {
   useEffect(() => {
     (async () => {
       await setupChannel().catch(() => {});
-      const [list, onboarded, c, ml, ms] = await Promise.all([loadHabits(), isOnboarded(), isCalm(), loadMoodLog(), loadMoodSettings()]);
+      const [list, onboarded, c, ml, ms, mt, mlog, act] = await Promise.all([
+        loadHabits(), isOnboarded(), isCalm(), loadMoodLog(), loadMoodSettings(), loadMeeting(), loadMeetLog(), loadActive(),
+      ]);
+      setMeeting(mt);
+      setMeetLog(mlog);
+      meetRef.current = { m: mt, log: mlog };
       setHabits(list);
       setCalmState(c);
       setMoodLog(ml);
@@ -79,10 +96,14 @@ export default function App() {
         }
         setLic(L.lic);
       }
-      if ((list.length || ms.on) && onboarded) await ensurePermission().catch(() => false);
+      if ((list.length || ms.on || mt) && onboarded) await ensurePermission().catch(() => false);
       rescheduleAll(list).catch(() => {});
       rescheduleMood(ms, ml).catch(() => {});
+      rescheduleMeet(mt, mlog).catch(() => {});
       checkNotif();
+      // Yarım kalmış bir sessiz an varsa oraya dön
+      if (act?.startedAt && onboarded) return setRoute({ name: 'moment', m: act });
+      if (act) saveActive(null);
       setRoute(!onboarded ? { name: 'intro' } : list.length ? { name: 'home' } : { name: 'new' });
     })();
   }, []);
@@ -97,7 +118,16 @@ export default function App() {
     const key = req.identifier + lastResponse.actionIdentifier;
     if (handled.current === key) return;
     handled.current = key;
-    const data = (req.content.data ?? {}) as { habitId?: string; period?: string; mood?: Slot; day?: string };
+    const data = (req.content.data ?? {}) as { habitId?: string; period?: string; mood?: Slot; day?: string; meet?: string; momentEnd?: string };
+    if (data.meet || data.momentEnd) {
+      Notifications.dismissNotificationAsync(req.identifier).catch(() => {});
+      loadActive().then((act) => {
+        if (act?.startedAt) setRoute({ name: 'moment', m: act });
+        else if (data.meet) openMoment();
+        else setRoute({ name: 'meet' });
+      });
+      return;
+    }
     if (data.mood === 'morning' || data.mood === 'evening') {
       Notifications.dismissNotificationAsync(req.identifier).catch(() => {});
       setRoute({ name: 'mood', slot: data.mood, day: data.day ?? ymdKey(new Date()) });
@@ -125,6 +155,7 @@ export default function App() {
           });
         loadHabits().then((l) => rescheduleAll(l).catch(() => {}));
         rescheduleMood(moodRef.current.set, moodRef.current.log).catch(() => {});
+        rescheduleMeet(meetRef.current.m, meetRef.current.log).catch(() => {});
         checkNotif();
       }
     });
@@ -179,6 +210,53 @@ export default function App() {
     if (next.on) await ensurePermission().catch(() => false);
     rescheduleMood(next, moodRef.current.log).catch(() => {});
   };
+  // Kendinle randevu
+  const changeMeeting = async (m: Meeting | null) => {
+    meetRef.current = { ...meetRef.current, m };
+    setMeeting(m);
+    saveMeeting(m);
+    if (m) await ensurePermission().catch(() => false);
+    rescheduleMeet(m, meetRef.current.log).catch(() => {});
+    checkNotif();
+  };
+  /** Sessiz anı aç: randevu vaktiyse o randevuya, değilse plansız bir an olarak */
+  const openMoment = () => {
+    const { m } = meetRef.current;
+    const next = nextMeeting(m, meetRef.current.log);
+    const planned = m && next && phase(next, m.durationMin) !== 'later';
+    const act: ActiveMoment = {
+      meetingId: planned ? m!.id : undefined,
+      day: ymdKey(planned ? next! : new Date()),
+      place: m?.place ?? 'other',
+      placeName: m?.placeName,
+      durationMin: m?.durationMin ?? 30,
+    };
+    setRoute({ name: 'moment', m: act });
+  };
+  const setMoment = (act: ActiveMoment) => {
+    saveActive(act);
+    setRoute({ name: 'moment', m: act });
+  };
+  const saveMoment = (act: ActiveMoment, answer?: string) => {
+    const s: MeetSession = {
+      id: String(Date.now()),
+      meetingId: act.meetingId,
+      day: act.day,
+      startedAt: new Date(act.startedAt!).toISOString(),
+      minutes: Math.max(1, Math.round((act.endAt! - act.startedAt!) / 60_000)),
+      place: act.place,
+      placeName: act.placeName,
+      question: questionFor(meetRef.current.log.length),
+      answer,
+    };
+    const log = [...meetRef.current.log, s];
+    meetRef.current = { ...meetRef.current, log };
+    setMeetLog(log);
+    saveMeetLog(log);
+    saveActive(null);
+    rescheduleMeet(meetRef.current.m, log).catch(() => {});
+  };
+
   const openMood = (slot: Slot) => setRoute({ name: 'mood', slot, day: ymdKey(new Date()) });
 
   // Lisans açıldıktan sonra normal açılış akışı
@@ -189,6 +267,7 @@ export default function App() {
     if ((list.length || moodRef.current.set.on) && onboarded) await ensurePermission().catch(() => false);
     rescheduleAll(list).catch(() => {});
     rescheduleMood(moodRef.current.set, moodRef.current.log).catch(() => {});
+    rescheduleMeet(meetRef.current.m, meetRef.current.log).catch(() => {});
     checkNotif();
     setRoute(!onboarded ? { name: 'intro' } : list.length ? { name: 'home' } : { name: 'new' });
   };
@@ -208,6 +287,10 @@ export default function App() {
       moodSettings={moodSet}
       moodToday={moodLog[ymdKey(new Date())]}
       onMood={openMood}
+      meeting={meeting}
+      meetLog={meetLog}
+      onMeet={() => setRoute({ name: 'meet' })}
+      onMoment={openMoment}
     />
   );
 
@@ -293,6 +376,39 @@ export default function App() {
         onClose={() => setRoute({ name: 'home' })}
       />
     );
+  } else if (route.name === 'meet') {
+    screen = (
+      <MeetScreen
+        meeting={meeting}
+        log={meetLog}
+        onSave={changeMeeting}
+        onCancelPlan={() => changeMeeting(null)}
+        onStart={openMoment}
+        onBack={() => setRoute({ name: 'home' })}
+      />
+    );
+  } else if (route.name === 'moment') {
+    const act = route.m;
+    screen = (
+      <MomentScreen
+        key={act.startedAt ?? 'hazir'}
+        moment={act}
+        question={questionFor(meetLog.length)}
+        onStart={async (startedAt, endAt) => {
+          const endNotif = await scheduleMomentEnd(endAt).catch(() => undefined);
+          setMoment({ ...act, startedAt, endAt, endNotif });
+        }}
+        onEndEarly={() => {
+          cancelNotif(act.endNotif);
+          setMoment({ ...act, endAt: Date.now(), endNotif: undefined });
+        }}
+        onSave={(answer) => saveMoment(act, answer)}
+        onClose={() => {
+          if (!act.startedAt) saveActive(null);
+          setRoute(act.startedAt ? { name: 'meet' } : { name: 'home' });
+        }}
+      />
+    );
   } else if (route.name === 'home') {
     screen = home;
   } else if (route.name === 'path') {
@@ -314,6 +430,7 @@ export default function App() {
         onNew={() => setRoute({ name: 'new' })}
         onNotifHelp={() => setRoute({ name: 'notif' })}
         onReplayIntro={() => setRoute({ name: 'intro' })}
+        onMeet={() => setRoute({ name: 'meet' })}
       />
     );
   } else {
@@ -338,7 +455,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style={route.name === 'intro' || route.name === 'loading' || route.name === 'license' || route.name === 'focus' ? 'light' : 'dark'} />
+      <StatusBar style={route.name === 'intro' || route.name === 'loading' || route.name === 'license' || route.name === 'focus' || route.name === 'moment' ? 'light' : 'dark'} />
       {screen}
     </SafeAreaProvider>
   );

@@ -25,6 +25,7 @@ interface Props {
   onNew: () => void;
   onNotifHelp: () => void;
   onReplayIntro: () => void;
+  onMeet: () => void;
 }
 
 type IconName = 'bell' | 'calm' | 'play' | 'shield' | 'down' | 'heart';
@@ -99,7 +100,7 @@ function TimeRow({ label, value, min, max, onChange }: { label: string; value: C
 const fmtDate = (d: Date) => d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /** Ben: hatırlatmalar, görünüm ve hesap */
-export default function MeScreen({ habits, calm, onCalm, lic, moodSettings, onMoodSettings, notifOk, onNav, onNew, onNotifHelp, onReplayIntro }: Props) {
+export default function MeScreen({ habits, calm, onCalm, lic, moodSettings, onMoodSettings, notifOk, onNav, onNew, onNotifHelp, onReplayIntro, onMeet }: Props) {
   const insets = useSafeAreaInsets();
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   useEffect(() => {
@@ -175,6 +176,11 @@ export default function MeScreen({ habits, calm, onCalm, lic, moodSettings, onMo
               />
             </>
           )}
+        </View>
+
+        <Eyebrow style={styles.sec}>Kendine zaman</Eyebrow>
+        <View style={styles.group}>
+          <Item icon="calm" tint={colors.oliveSoft} color={colors.olive} title="Kendinle randevu" sub="Gün, saat ve yer seç; buluşmalarını oku" onPress={onMeet} />
         </View>
 
         <Eyebrow style={styles.sec}>Görünüm</Eyebrow>
