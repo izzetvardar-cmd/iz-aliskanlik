@@ -7,7 +7,7 @@ import TabBar, { Tab, TAB_SPACE } from '../components/TabBar';
 import { Habit } from '../types';
 import { colors, font, serif } from '../theme';
 import { doneOnDay, ringsInMonth, startOfWeek, strength, TARGET, ymdKey } from '../period';
-import { bestInsight, Mood, MoodLog, MOODS, moodInfo } from '../mood';
+import { bestInsight, Mood, MoodLog, MOODS, moodInfo, topFeelings } from '../mood';
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const HEAD = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
@@ -165,16 +165,17 @@ function MoodSection({ habits, log, now }: { habits: Habit[]; log: MoodLog; now:
   const last7 = Array.from({ length: 7 }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + i));
   const counts: Record<Mood, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   let total = 0;
-  const notes: { d: Date; text: string; v?: Mood }[] = [];
+  const notes: { d: Date; text: string; v?: Mood; feel: string[] }[] = [];
   for (let i = 0; i < 30; i++) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
     const e = log[ymdKey(d)];
     if (!e) continue;
     for (const v of [e.morning, e.evening]) if (v) (counts[v]++, total++);
-    if (e.note && notes.length < 3) notes.push({ d, text: e.note, v: e.evening ?? e.morning });
+    if (e.note && notes.length < 3) notes.push({ d, text: e.note, v: e.evening ?? e.morning, feel: [...new Set([...(e.morningFeel ?? []), ...(e.eveningFeel ?? [])])] });
   }
   const ins = bestInsight(habits, log);
   const maxC = Math.max(1, ...Object.values(counts));
+  const feels = topFeelings(log, 30, now).slice(0, 6);
 
   return (
     <>
@@ -208,6 +209,22 @@ function MoodSection({ habits, log, now }: { habits: Habit[]; log: MoodLog; now:
             <Text style={styles.legend}>Son 30 günde {total} cevap</Text>
           </View>
         )}
+        {feels.length > 0 && (
+          <View style={styles.feelWrap}>
+            <Text style={styles.feelHead}>En sık hissettiklerin</Text>
+            <View style={styles.feelRow}>
+              {feels.map((f) => {
+                const m = f.mood ? moodInfo(f.mood) : undefined;
+                return (
+                  <View key={f.word} style={[styles.feelPill, { backgroundColor: m?.soft ?? colors.faint }]}>
+                    <Text style={[styles.feelText, { color: f.mood === 2 ? '#8A6A35' : m?.color ?? colors.ink2 }]}>{f.word}</Text>
+                    <Text style={styles.feelN}>{f.n}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
       </View>
 
       <View style={[styles.dark, { marginTop: 12 }]}>
@@ -235,6 +252,7 @@ function MoodSection({ habits, log, now }: { habits: Habit[]; log: MoodLog; now:
                 {n.v && <Dot v={n.v} />}
                 <Text style={styles.noteDate}>{n.d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })}</Text>
               </View>
+              {n.feel.length > 0 && <Text style={styles.noteFeel}>{n.feel.join(' · ')}</Text>}
               <Text style={styles.noteText}>{n.text}</Text>
             </View>
           ))}
@@ -264,6 +282,13 @@ const styles = StyleSheet.create({
   distVal: { width: 22, textAlign: 'right', fontSize: 12.5, color: colors.ink2 },
   note: { backgroundColor: colors.card, borderRadius: 20, padding: 14, marginBottom: 8 },
   noteDate: { fontSize: 12, color: colors.muted, fontWeight: '600' },
+  noteFeel: { fontSize: 12.5, color: colors.ink2, fontWeight: '600', marginBottom: 4 },
+  feelWrap: { marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.faint },
+  feelHead: { fontSize: 12.5, color: colors.ink2, fontWeight: '600', marginBottom: 10 },
+  feelRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  feelPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 6 },
+  feelText: { fontSize: 13, fontWeight: '700' },
+  feelN: { fontSize: 11.5, color: colors.muted, fontWeight: '600' },
   noteText: { fontFamily: serif.italic, fontSize: 16, lineHeight: 22, color: colors.ink },
   em: { fontFamily: serif.italic, color: colors.accent },
   card: { backgroundColor: colors.card, borderRadius: 26, padding: 18, marginTop: 18 },

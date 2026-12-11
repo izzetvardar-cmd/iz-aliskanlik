@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import RingMark from '../components/RingMark';
 import Eyebrow from '../components/Eyebrow';
 import { Habit } from '../types';
 import { colors, font, serif } from '../theme';
-import { Mood, MoodDay, MOODS, Slot, todaysHabits } from '../mood';
+import { FEELINGS, feelKey, Mood, MoodDay, moodInfo, MOODS, Slot, todaysHabits } from '../mood';
 
 interface Props {
   slot: Slot;
@@ -14,7 +14,7 @@ interface Props {
   habits: Habit[];
   date: Date;
   canToggle: boolean;
-  onAnswer: (m: Mood) => void;
+  onAnswer: (m: Mood, feel?: string[]) => void;
   onNote: (note: string) => void;
   onToggle: (id: string) => void;
   onClose: () => void;
@@ -31,13 +31,29 @@ const REPLY: Record<Mood, string> = {
 export default function MoodScreen({ slot, day, habits, date, canToggle, onAnswer, onNote, onToggle, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const answered = day[slot];
+  const saved = day[feelKey(slot)] ?? [];
+  // Seçilmiş ama henüz kaydedilmemiş ruh hali: duygular açıkken
+  const [pick, setPick] = useState<Mood | null>(null);
+  // Her kart için ayrı taslak: başka karta geçip geri dönünce seçimler kaybolmaz
+  const [drafts, setDrafts] = useState<Partial<Record<Mood, string[]>>>(() => (answered ? { [answered]: saved } : {}));
+  const feel = (pick && drafts[pick]) || [];
+  const setFeel = (v: string[]) => pick && setDrafts((d) => ({ ...d, [pick]: v }));
   const [note, setNote] = useState(day.note ?? '');
   const today = todaysHabits(habits, date);
   const done = today.filter((x) => x.done);
   const waiting = today.filter((x) => !x.done);
   const evening = slot === 'evening';
 
+  const choose = (m: Mood) => {
+    setPick(m);
+  };
+  const commit = (withFeel: boolean) => {
+    if (pick) onAnswer(pick, withFeel ? feel : undefined);
+    setPick(null);
+  };
+
   const finish = () => {
+    if (pick) onAnswer(pick, feel);
     if (note.trim() !== (day.note ?? '')) onNote(note.trim());
     onClose();
   };
@@ -68,12 +84,16 @@ export default function MoodScreen({ slot, day, habits, date, canToggle, onAnswe
 
         <View style={styles.grid}>
           {MOODS.map((m) => {
-            const on = answered === m.v;
+            const on = (pick ?? answered) === m.v;
+            const dim = pick !== null && !on;
             return (
               <Pressable
                 key={m.v}
-                onPress={() => onAnswer(m.v)}
-                style={[styles.choice, { backgroundColor: on ? m.soft : colors.card, borderColor: on ? m.color : 'transparent' }]}
+                onPress={() => choose(m.v)}
+                style={[
+                  styles.choice,
+                  { backgroundColor: on ? m.soft : colors.card, borderColor: on ? m.color : 'transparent', opacity: dim ? 0.45 : 1 },
+                ]}
                 accessibilityLabel={m.label}
               >
                 <RingMark progress={m.v / 4} width={58} rings={8} seed={m.v * 7} color={m.color} strokeWidth={1.5} />
@@ -83,8 +103,13 @@ export default function MoodScreen({ slot, day, habits, date, canToggle, onAnswe
           })}
         </View>
 
-        {!!answered && !evening && (
+        {pick !== null && (
+          <FeelPicker key={pick} mood={pick} value={feel} onChange={setFeel} onSave={() => commit(true)} onSkip={() => commit(false)} />
+        )}
+
+        {!!answered && pick === null && !evening && (
           <View style={styles.reply}>
+            {saved.length > 0 && <FeelLine mood={answered} words={saved} />}
             <Text style={styles.replyText}>{REPLY[answered]}</Text>
             {waiting.length > 0 && (
               <Text style={styles.replySub}>
@@ -94,8 +119,13 @@ export default function MoodScreen({ slot, day, habits, date, canToggle, onAnswe
           </View>
         )}
 
-        {!!answered && evening && (
+        {!!answered && pick === null && evening && (
           <>
+            {saved.length > 0 && (
+              <View style={{ marginTop: 14 }}>
+                <FeelLine mood={answered} words={saved} />
+              </View>
+            )}
             <Summary done={done.length} total={today.length} />
             {today.map(({ habit, done: d }) => (
               <View key={habit.id} style={styles.row}>
@@ -137,18 +167,111 @@ export default function MoodScreen({ slot, day, habits, date, canToggle, onAnswe
           </>
         )}
 
-        {!!answered && (
+        {!!answered && pick === null && (
           <Pressable style={styles.cta} onPress={finish}>
             <Text style={styles.ctaText}>{evening && note.trim() && note.trim() !== (day.note ?? '') ? 'Notu kaydet' : 'Tamam'}</Text>
           </Pressable>
         )}
-        {!answered && (
+        {!answered && pick === null && (
           <Text style={[font.small, { textAlign: 'center', marginTop: 18 }]}>
             {evening ? 'Seçince günün özeti açılacak.' : 'Tek dokunuş yeter.'} Cevapların sadece bu telefonda kalır.
           </Text>
         )}
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+/** Seçilen ruh halinin altında açılan isteğe bağlı duygular */
+function FeelPicker({
+  mood, value, onChange, onSave, onSkip,
+}: { mood: Mood; value: string[]; onChange: (v: string[]) => void; onSave: () => void; onSkip: () => void }) {
+  const m = moodInfo(mood);
+  const appear = useRef(new Animated.Value(0)).current;
+  const [writing, setWriting] = useState(false);
+  const [word, setWord] = useState('');
+  useEffect(() => {
+    Animated.timing(appear, { toValue: 1, duration: 260, useNativeDriver: true }).start();
+  }, [appear]);
+
+  const base = FEELINGS[mood];
+  const own = value.filter((w) => !base.includes(w));
+  const toggle = (w: string) => onChange(value.includes(w) ? value.filter((x) => x !== w) : [...value, w]);
+  const addOwn = () => {
+    const w = word.trim().replace(/\s+/g, ' ');
+    if (w && !value.some((x) => x.toLocaleLowerCase('tr') === w.toLocaleLowerCase('tr'))) onChange([...value, w]);
+    setWord('');
+    setWriting(false);
+  };
+
+  return (
+    <Animated.View
+      style={[styles.feelBox, { opacity: appear, transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}
+    >
+      <Text style={styles.feelTitle}>
+        Biraz daha <Text style={styles.em}>anlatmak</Text> ister misin?
+      </Text>
+      <Text style={styles.feelSub}>İstediğin kadar seç, hiç seçmesen de olur.</Text>
+      <View style={styles.pills}>
+        {[...base, ...own].map((w) => {
+          const on = value.includes(w);
+          return (
+            <Pressable
+              key={w}
+              onPress={() => toggle(w)}
+              style={[styles.pill, on && { backgroundColor: m.color, borderColor: m.color }]}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+            >
+              <Text style={[styles.pillText, on && { color: '#fff' }]}>{w}</Text>
+            </Pressable>
+          );
+        })}
+        {!writing && (
+          <Pressable onPress={() => setWriting(true)} style={[styles.pill, styles.pillOther]}>
+            <Text style={[styles.pillText, { color: colors.ink2 }]}>+ Başka bir şey</Text>
+          </Pressable>
+        )}
+      </View>
+      {writing && (
+        <View style={styles.ownRow}>
+          <TextInput
+            autoFocus
+            value={word}
+            onChangeText={setWord}
+            onSubmitEditing={addOwn}
+            placeholder="Kendi kelimen"
+            placeholderTextColor={colors.muted}
+            maxLength={24}
+            returnKeyType="done"
+            style={styles.ownInput}
+          />
+          <Pressable onPress={addOwn} style={styles.ownAdd} hitSlop={6}>
+            <Text style={styles.ownAddText}>Ekle</Text>
+          </Pressable>
+        </View>
+      )}
+      <Pressable style={[styles.cta, { marginTop: 18 }]} onPress={onSave}>
+        <Text style={styles.ctaText}>Kaydet</Text>
+      </Pressable>
+      <Pressable style={styles.skip} onPress={onSkip} hitSlop={6}>
+        <Text style={styles.skipText}>Geç</Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+/** Kaydedilmiş duyguları gösteren küçük satır */
+function FeelLine({ mood, words }: { mood: Mood; words: string[] }) {
+  const m = moodInfo(mood);
+  return (
+    <View style={[styles.pills, { marginTop: 0, marginBottom: 10 }]}>
+      {words.map((w) => (
+        <View key={w} style={[styles.pillSmall, { backgroundColor: m.soft }]}>
+          <Text style={[styles.pillSmallText, { color: mood === 2 ? '#8A6A35' : m.color }]}>{w}</Text>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -207,6 +330,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card, borderRadius: 20, padding: 16, minHeight: 110, fontSize: 15.5, lineHeight: 22,
     color: colors.ink, textAlignVertical: 'top', borderWidth: 1, borderColor: colors.faint,
   },
+  feelBox: { backgroundColor: colors.card, borderRadius: 24, padding: 18, marginTop: 16 },
+  feelTitle: { fontFamily: serif.medium, fontSize: 21, lineHeight: 27, color: colors.ink },
+  feelSub: { fontSize: 13, color: colors.muted, marginTop: 4 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+  pill: { borderRadius: 18, borderWidth: 1.5, borderColor: colors.faint, backgroundColor: colors.bg, paddingHorizontal: 14, paddingVertical: 8 },
+  pillOther: { borderStyle: 'dashed', backgroundColor: 'transparent' },
+  pillText: { fontSize: 14.5, fontWeight: '600', color: colors.ink },
+  pillSmall: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
+  pillSmallText: { fontSize: 12.5, fontWeight: '700' },
+  ownRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  ownInput: {
+    flex: 1, backgroundColor: colors.bg, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15,
+    color: colors.ink, borderWidth: 1, borderColor: colors.faint,
+  },
+  ownAdd: { backgroundColor: colors.ink, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 11 },
+  ownAddText: { color: colors.bg, fontWeight: '700', fontSize: 14 },
+  skip: { alignItems: 'center', paddingVertical: 12, marginTop: 4 },
+  skipText: { fontSize: 15, fontWeight: '600', color: colors.ink2 },
   cta: { backgroundColor: colors.ink, borderRadius: 26, paddingVertical: 16, alignItems: 'center', marginTop: 20 },
   ctaText: { color: colors.bg, fontSize: 16, fontWeight: '700' },
 });

@@ -12,6 +12,9 @@ export type Clock = { h: number; m: number };
 export interface MoodDay {
   morning?: Mood;
   evening?: Mood;
+  /** İsteğe bağlı duygular (ruh hali kartının altından seçilir) */
+  morningFeel?: string[];
+  eveningFeel?: string[];
   note?: string;
 }
 /** Gün anahtarı (YYYY-AA-GG) → o günün cevapları */
@@ -32,6 +35,32 @@ export const MOODS: { v: Mood; label: string; color: string; soft: string }[] = 
   { v: 1, label: 'Zor', color: colors.ink2, soft: colors.faint },
 ];
 export const moodInfo = (v: Mood) => MOODS.find((m) => m.v === v)!;
+
+/** Her ruh halinin altındaki sade duygular */
+export const FEELINGS: Record<Mood, string[]> = {
+  4: ['Neşeli', 'Heyecanlı', 'Minnettar', 'Huzurlu', 'Gururlu'],
+  3: ['Sakin', 'Umutlu', 'Rahat', 'Motive', 'Memnun'],
+  2: ['Yorgun', 'Durgun', 'Kararsız', 'Sıkılmış', 'Dalgın'],
+  1: ['Kaygılı', 'Üzgün', 'Gergin', 'Yalnız', 'Bunalmış'],
+};
+
+export const feelKey = (slot: Slot) => (slot === 'morning' ? 'morningFeel' : 'eveningFeel') as 'morningFeel' | 'eveningFeel';
+
+/** Son günlerde en sık seçilen duygular (çoktan aza) */
+export function topFeelings(log: MoodLog, days = 30, now: Date = new Date()): { word: string; n: number; mood?: Mood }[] {
+  const c = new Map<string, { n: number; mood?: Mood }>();
+  for (let i = 0; i < days; i++) {
+    const e = log[ymdKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i))];
+    if (!e) continue;
+    for (const [mood, list] of [[e.morning, e.morningFeel], [e.evening, e.eveningFeel]] as [Mood | undefined, string[] | undefined][]) {
+      for (const w of list ?? []) {
+        const x = c.get(w) ?? { n: 0 };
+        c.set(w, { n: x.n + 1, mood: x.mood ?? mood });
+      }
+    }
+  }
+  return [...c.entries()].map(([word, x]) => ({ word, ...x })).sort((a, b) => b.n - a.n);
+}
 
 const LOG = 'iz.mood.v1';
 const SETTINGS = 'iz.moodSettings.v1';

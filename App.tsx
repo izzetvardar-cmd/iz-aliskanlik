@@ -370,7 +370,9 @@ export default function App() {
         habits={habits}
         date={dateOf(day)}
         canToggle={isToday}
-        onAnswer={(m: Mood) => updateMood(day, { [route.slot]: m })}
+        onAnswer={(m: Mood, feel?: string[]) =>
+          updateMood(day, { [route.slot]: m, [route.slot === 'morning' ? 'morningFeel' : 'eveningFeel']: feel?.length ? feel : undefined })
+        }
         onNote={(note) => updateMood(day, { note: note || undefined })}
         onToggle={toggle}
         onClose={() => setRoute({ name: 'home' })}
